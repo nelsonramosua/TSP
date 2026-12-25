@@ -60,12 +60,16 @@ TSP/
 │   ├── exact/                  # Exact algorithms (ExhaustiveSearch, HeldKarp, BranchAndBound, BranchAndCut and its LinearProgram)
 │   ├── heuristics/             # Constructive heuristics (Greedy, NearestNeighbour, NearestInsertion, FarthestInsertion, ClarkeWright, Christofides)
 │   ├── metaheuristics/         # Meta-heuristics (2-Opt, Or-Opt, 3-Opt, Lin-Kernighan, SA, ACO, GA, ILS...) and the local search they share
-│   ├── graph/                  # Graph ADT, NamedGraph, HashMap, SortedList, PriorityQueue, NeighbourList
+│   ├── atsp/, vrp/             # Asymmetric TSP, and vehicle routing
+│   ├── graph/                  # Graph ADT, NamedGraph, HashMap, SortedList, PriorityQueue, NeighbourList, file readers
 │   ├── lowerBounds/            # Lower bound utilities (MST, HeldKarp)
 │   └── mst/                    # Prim MST (shared utility)
 ├── GraphFactory.c              # Predefined graph constructors
 ├── Tour.c                      # Tour ADT
 ├── TSPTest.c                   # Comparison driver
+├── TSP.c                       # Command line tool
+├── AlgorithmRegistry.c         # Every algorithm behind one signature
+├── tests/, tools/, web/, docs/ # Tests, scripts, and the demo and benchmark pages
 └── TravelingSalesmanProblem.h  # Central project header
 ```
 
@@ -91,7 +95,7 @@ Good candidates (not yet implemented):
 - Convex-hull cheapest insertion (Euclidean instances).
 - Christofides-Serdyukov with Lin-Kernighan polishing, GVNS, or other hybrids.
 
-(Already implemented, for reference: Branch & Bound, Or-Opt / 3-Opt / Lin-Kernighan / Tabu Search / GRASP / ISPO, Farthest Insertion, and Clarke-Wright Savings.)
+(Already implemented, for reference: Branch & Bound, Branch & Cut, Iterated Local Search, Or-Opt / 3-Opt / Lin-Kernighan / Tabu Search / GRASP / ISPO, Farthest Insertion, and Clarke-Wright Savings.)
 
 ### Adding a New Graph
 
@@ -99,7 +103,7 @@ Use the [New Graph](.github/ISSUE_TEMPLATE/new_graph.yml) issue template. Graphs
 
 ### Other Improvements
 
-- Performance improvements (e.g. using a min-heap in Greedy or MST Lower Bound).
+- Performance improvements.
 - Refactoring for clarity.
 - Documentation or README improvements.
 - CI/CD improvements.
@@ -285,6 +289,8 @@ Add a row to the algorithm table in the **Implemented Algorithms** section:
 ```markdown
 | **Lin-Kernighan** | Heuristic | O(N^3) | ... |
 ```
+
+If modules or their dependencies changed, also update the diagrams in `docs/ARCHITECTURE.md` and run `make diagrams`.
 
 ### 6. Update `CHANGELOG.md`
 

@@ -9,6 +9,15 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **More maps with real roads in the web demo**: the municipality of Oliveira do Bairro, the district of Aveiro, the Iberian Peninsula, France, Italy and Europe. `tools/make_demo_maps.py` (before: `make_portugal_map.py`) makes any of them.
+- On the largest maps, deliveries at set times may take several days.
+- `make diagrams` draws the README's diagrams from `docs/ARCHITECTURE.md`.
+
+### Changed
+- The demo's map files store roads as compact text: the map of Portugal takes 60 KB instead of 196. Links shared before still work.
+- Diagrams, README, contributing guide, issue templates and labels brought up to date with what was added in 2.0 and 2.1.
+
 ## [2.1.0] — 2026-12-25
 
 ### Added

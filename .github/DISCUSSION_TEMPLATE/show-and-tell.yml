@@ -43,6 +43,9 @@ body:
         |-----------------------------|-----------|---------|
         | Exhaustive Search           |           |         |
         | Exhaustive Search w/Pruning |           |         |
+        | Branch & Bound              |           |         |
+        | Branch & Bound (1-tree)     |           |         |
+        | Branch & Cut                |           |         |
         | Held-Karp                   |           |         |
         | Nearest Neighbour           |           |         |
         | Greedy                      |           |         |
@@ -53,7 +56,12 @@ body:
         | 2-Opt on NN                 |           |         |
         | Or-Opt on NN                |           |         |
         | 3-Opt on NN                 |           |         |
+        | Lin-Kernighan on NN         |           |         |
+        | Iterated Local Search       |           |         |
         | Simulated Annealing         |           |         |
+        | Tabu Search                 |           |         |
+        | GRASP                       |           |         |
+        | ISPO                        |           |         |
         | Ant Colony                  |           |         |
         | Genetic Algorithm           |           |         |
     validations:

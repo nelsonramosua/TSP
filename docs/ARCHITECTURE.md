@@ -1,127 +1,167 @@
 # TSP Project Architecture
 
+The images in the README are made from these diagrams: after changing one, run `make diagrams`.
+
 ## System Overview
 ```mermaid
 graph TB
-    subgraph "User Interface"
-        A[TSPTest.c]
-        N[TSP.c]
-        O[Web demo]
-        P[tests]
-        Q[AlgorithmRegistry]
-        R[TSPLIB reader]
+    subgraph "Programs"
+        Driver[TSP_COMPARISON: comparison driver]
+        CLI[TSP: command line tool]
+        Web[Web demo, in WebAssembly]
+        Tests[Automated tests]
+        Fuzz[Fuzzer]
+        Bench[Nightly benchmark]
     end
-    
-    subgraph "Core Data Structures"
-        B[Tour ADT]
-        C[Graph ADT]
-        D[NamedGraph]
-        E[HashMap]
-        L[PriorityQueue]
-        M[NeighbourList]
-    end
-    
+
+    Registry[AlgorithmRegistry: every TSP algorithm behind one signature]
+
     subgraph "Algorithms"
-        F[Exact Methods]
-        G[Heuristics]
-        H[Meta-heuristics]
+        Exact[Exact methods]
+        Heur[Heuristics]
+        Meta[Meta-heuristics]
+        ATSP[Asymmetric TSP]
+        Bounds[Lower bounds]
+        VRP[Vehicle routing]
     end
-    
-    subgraph "Utilities"
-        I[Prim MST]
-        J[Blossom]
-        K[GraphFactory]
+
+    subgraph "Input"
+        Factory[GraphFactory: predefined and random graphs]
+        Reader[TSPLIB and Solomon readers]
     end
-    
-    A --> B
-    A --> C
-    A --> K
-    N --> Q
-    O --> Q
-    P --> Q
-    N --> R
-    Q --> F
-    Q --> G
-    Q --> H
-    R --> D
-    
-    D --> C
-    D --> E
-    
-    F --> C
-    G --> C
-    H --> C
-    
-    G --> J
-    G --> L
-    H --> M
-    M --> L
-    I --> C
+
+    subgraph "Shared engines"
+        LP[Linear programming]
+        LS[Local search]
+        Blossom[Blossom matching]
+        MST[Prim MST]
+    end
+
+    subgraph "Core data structures"
+        Tour[Tour]
+        Matrix[DistanceMatrix]
+        Neighbours[NeighbourList]
+        Named[NamedGraph]
+        Queue[PriorityQueue]
+        Graph[Graph]
+        Hash[HashMap]
+    end
+
+    Bench --> CLI
+    CLI --> Registry
+    Web --> Registry
+    Tests --> Registry
+    Driver --> Exact & Heur & Meta & Bounds
+    Driver --> Factory
+    CLI --> Reader & Factory & VRP
+    Web --> VRP
+    Tests --> Reader & VRP
+    Fuzz --> Reader
+
+    Registry --> Exact & Heur & Meta & ATSP
+    Registry --> Tour
+
+    Exact --> LP
+    Exact --> Meta
+    Meta --> LS
+    Heur --> Blossom & MST
+    Bounds --> MST
+
+    LS --> Matrix & Neighbours
+    ATSP --> Matrix & Neighbours
+    VRP --> Matrix
+    Heur --> Queue
+    Neighbours --> Queue
+    Matrix --> Graph
+    MST --> Graph
+    Factory --> Named
+    Reader --> Named
+    Named --> Graph & Hash
 ```
 
 ## Data Flow
 ```mermaid
 sequenceDiagram
-    participant User
-    participant TSPTest
-    participant Factory
+    actor User
+    participant Program as Driver, CLI or demo
+    participant Source as GraphFactory or file reader
     participant Algorithm
     participant Tour
-    
-    User->>TSPTest: Run test
-    TSPTest->>Factory: Create graph
-    Factory-->>TSPTest: NamedGraph
-    TSPTest->>Algorithm: Solve TSP
-    Algorithm->>Tour: Build solution
-    Tour-->>TSPTest: Final tour
-    TSPTest-->>User: Display results
+
+    User->>Program: graph, algorithms, seed
+    Program->>Source: create or read the graph
+    Source-->>Program: NamedGraph
+    loop each algorithm and run
+        Program->>Algorithm: const Graph*
+        Algorithm->>Algorithm: distance matrix, search
+        opt demo and GIFs only
+            Algorithm-->>Program: each step (Trace)
+        end
+        Algorithm->>Tour: TourCreate
+        Tour-->>Program: Tour, or NULL if none was found
+        Program->>Program: check the tour and its cost
+    end
+    Program-->>User: tours, costs, gaps, times
 ```
+
+The web demo skips the reader: JavaScript hands the distances over, and reads the recorded steps back from memory.
 
 ## Module Dependencies
 ```mermaid
 graph LR
-    Graph[Graph.c] --> SortedList[SortedList.c]
-    NamedGraph[NamedGraph.c] --> Graph
-    NamedGraph --> HashMap[HashMap.c]
-    
-    Exact[Exact/*] --> Graph
-    Heuristic[Heuristics/*] --> Graph
-    Meta[Meta/*] --> Graph
-    
-    Christofides[Christofides] --> Blossom[Blossom]
-    Christofides[Christofides] --> Graph
-    Greedy[Greedy] --> PriorityQueue[PriorityQueue.c]
-    LinKernighan[Lin-Kernighan, ILS, GRASP, ISPO, GA] --> LocalSearch[LocalSearch.c]
-    LocalSearch --> NeighbourList[NeighbourList.c]
-    LocalSearch --> DistanceMatrix[DistanceMatrix.c]
-    NeighbourList --> PriorityQueue
-    Bounds[LowerBounds/*] --> Prim[Prim_MST]
-    
-    Test[TSPTest.c] --> Factory[GraphFactory.c]
-    Test --> Exact
-    Test --> Heuristic
-    Test --> Meta
+    Driver[TSPTest.c] --> Factory[GraphFactory.c]
+    Driver --> Exact[exact/*]
+    Driver --> Heur[heuristics/*]
+    Driver --> Meta[metaheuristics/*]
+    Driver --> Bounds[lowerBounds/*]
 
-    Registry[AlgorithmRegistry.c] --> Exact
-    Registry --> Heuristic
-    Registry --> Meta
-    OneTree[BranchAndBoundOneTree] --> LinKernighan
-    BranchAndCut[BranchAndCut] --> LinearProgram[LinearProgram.c]
-    BranchAndCut --> OneTree
-    BranchAndCut --> LinKernighan
-    Registry --> ATSP[ATSP.c]
-    ATSP --> NeighbourList
-    CVRP[CVRP.c] --> Graph
-    CLI[TSP.c] --> Registry
+    Benchmark[benchmark.py] --> CLI[TSP.c]
+    CLI --> Registry[AlgorithmRegistry.c]
     CLI --> TSPLIB[TSPLIB.c]
-    CLI --> CVRP
-    TSPLIB --> NamedGraph
-    Tests[run_tests.c] --> Registry
-    Fuzz[fuzz_readers.c] --> TSPLIB
-    Benchmark[benchmark.py] --> CLI
+    CLI --> CVRP[CVRP.c]
+    CLI --> Factory
     Web[tsp_wasm.c] --> Registry
     Web --> CVRP
+    Tests[run_tests.c] --> Registry
+    Tests --> CVRP
+    Tests --> TSPLIB
+    Fuzz[fuzz_readers.c] --> TSPLIB
+
+    Registry --> Exact
+    Registry --> Heur
+    Registry --> Meta
+    Registry --> ATSP[ATSP.c]
+
+    BranchAndCut[BranchAndCut.c] --> LinearProgram[LinearProgram.c]
+    BranchAndCut --> OneTree[BranchAndBoundOneTree.c]
+    BranchAndCut --> ILS
+    OneTree --> ILS[IteratedLocalSearch.c]
+    ILS --> LocalSearch[LocalSearch.c]
+    Others[LinKernighan.c, GRASP.c, ISPO.c, GeneticAlgorithm.c] --> LocalSearch
+    LocalSearch --> NeighbourList[NeighbourList.c]
+    LocalSearch --> DistanceMatrix[DistanceMatrix.c]
+    TwoOpt[TwoOpt.c, OrOpt.c] --> NeighbourList
+    ATSP --> NeighbourList
+    ATSP --> DistanceMatrix
+    CVRP --> DistanceMatrix
+
+    Christofides[Christofides.c] --> Blossom[blossom/]
+    Christofides --> Prim[Prim_MST.c]
+    Bounds --> Prim
+    Greedy[Greedy.c] --> PriorityQueue[PriorityQueue.c]
+    NeighbourList --> PriorityQueue
+    NeighbourList --> Graph
+    DistanceMatrix --> Graph[Graph.c]
+    Prim --> Graph
+
+    Factory --> NamedGraph[NamedGraph.c]
+    TSPLIB --> NamedGraph
+    NamedGraph --> Graph
+    NamedGraph --> HashMap[HashMap.c]
+    Graph --> SortedList[SortedList.c]
 ```
+Files grouped by folder (such as `exact/*`) also contain the ones shown on their own, like `BranchAndCut.c`.
+
 ---
 
 For usage, see README.md

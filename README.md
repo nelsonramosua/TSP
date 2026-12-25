@@ -19,7 +19,7 @@ This project was done for academic, experimentation and fun purposes, and thus s
 ## Key Features
 
 - **23 Algorithms** - From brute-force and Branch & Cut to Lin-Kernighan, Iterated Local Search, Tabu Search, GRASP, ISPO and the genetic algorithm.
-- **[Interactive web demo](https://nelsonramosua.github.io/TSP/demo/)** - Watch the C code solve tours and deliveries in the browser (WebAssembly), on an open map or on the roads of Portugal.
+- **[Interactive web demo](https://nelsonramosua.github.io/TSP/demo/)** - Watch the C code solve tours and deliveries in the browser (WebAssembly), on an open map or on real roads, from one Portuguese municipality to all of Europe.
 - **Command Line Tool** - Runs any algorithm on any TSPLIB file, with seeds, repeated runs, statistics and CSV output.
 - **Asymmetric TSP (ATSP)** - When there and back do not cost the same.
 - **Vehicle Routing (CVRP, VRPTW)** - Several vehicles with limited capacity, and optionally time windows.
@@ -44,79 +44,82 @@ This project was done for academic, experimentation and fun purposes, and thus s
 
 ```
 TSP/
-├── headers/                    # Header files
-│   ├── Graph.h
-│   ├── GraphFactory.h
-│   ├── HashMap.h
-│   ├── LowerBounds.h
-│   ├── Metaheuristics.h
-│   ├── NamedGraph.h            # Abstraction layer for graphs with names as vertices.
-│   ├── NeighbourList.h         # k-nearest-neighbour candidate lists (used by Lin-Kernighan, 2-Opt and Or-Opt).
-│   ├── DistanceMatrix.h        # Dense N*N edge-weight cache for O(1) lookups (used by 2-Opt, Or-Opt, SA).
-│   ├── PriorityQueue.h         # Indexed min-heap ADT (used by Greedy & NeighbourList).
-│   ├── TSPTest.h               # Test driver header
-│   └── SortedList.h
+├── TravelingSalesmanProblem.h  # Main project header: the graph and every algorithm
+├── TSPTest.c                   # Comparison driver (TSP_COMPARISON)
+├── TSP.c                       # Command line tool (TSP)
+├── AlgorithmRegistry.c         # Every TSP algorithm behind one signature: for the tool, the tests and the demo
+├── GraphFactory.c              # Predefined and random graphs
+├── Tour.c                      # Tour ADT
+├── headers/                    # One header per module, plus:
+│   ├── Metaheuristics.h        # Parameters of the meta-heuristics
+│   ├── OneTree.h               # What Branch & Cut borrows from Branch & Bound (1-tree)
+│   ├── Timer.h                 # Wall clock
+│   └── TSPTest.h               # Adapters for the comparison driver
 ├── implementations/
-│   ├── exact/                  # Exact algorithms
-│   |   ├── HeldKarp.c
-│   |   ├── ExhaustiveSearchPruning.c
-│   |   ├── BranchAndBound.c
-│   |   ├── BranchAndBoundOneTree.c  # Branch & Bound on Held-Karp 1-tree bounds.
-│   |   ├── BranchAndCut.c      # Branch & Cut: linear programming with cutting planes.
-│   |   ├── LinearProgram.c     # Dual simplex, written for Branch & Cut.
-│   │   └── ExhaustiveSearch.c
-│   ├── graph/                  # Graph utilities
-│   │   ├── Graph.c
-│   │   ├── HashMap.c           # !SIMPLE! AuxiliaryADT used in NamedGraph to keep mapping (vertexId, cityName).
-│   │   ├── NamedGraph.c        # Abstraction layer for graphs with names as vertices.
-│   │   ├── PriorityQueue.c     # Indexed min-heap ADT.
-│   │   ├── NeighbourList.c     # k-nearest-neighbour candidate lists.
-│   │   ├── DistanceMatrix.c    # Dense N*N edge-weight cache for O(1) lookups.
-│   │   ├── TSPLIB.c            # Reads TSPLIB (.tsp / .atsp / .vrp) and Solomon (.txt) files.
-│   │   └── SortedList.c
-│   ├── heuristics/             # Heuristic algorithms
-│   │   ├── Greedy.c
+│   ├── exact/
+│   │   ├── ExhaustiveSearch.c
+│   │   ├── ExhaustiveSearchPruning.c
+│   │   ├── BranchAndBound.c
+│   │   ├── BranchAndBoundOneTree.c  # Branch & Bound on Held-Karp 1-tree bounds
+│   │   ├── BranchAndCut.c      # Linear programming with cutting planes
+│   │   ├── LinearProgram.c     # Dual simplex, written for Branch & Cut
+│   │   └── HeldKarp.c
+│   ├── heuristics/
 │   │   ├── NearestNeighbour.c
+│   │   ├── Greedy.c
 │   │   ├── NearestInsertion.c
 │   │   ├── FarthestInsertion.c
-│   │   ├── ClarkeWright.c      # Savings construction heuristic.
+│   │   ├── ClarkeWright.c      # Savings construction heuristic
 │   │   ├── Christofides.c
-│   │   └── blossom/            # Blossom algorithm for MWPM
-│   ├── lowerBounds/            # Lower Bound algorithms
-│   │   ├── LowerBound_HeldKarp.c
-│   │   └── LowerBound_MST.c
-│   ├── metaheuristics/         # Meta-heuristics
+│   │   └── blossom/            # Blossom algorithm for minimum weight perfect matching, and its wrapper
+│   ├── metaheuristics/
 │   │   ├── TwoOpt.c
 │   │   ├── OrOpt.c
 │   │   ├── ThreeOpt.c
-│   │   ├── LocalSearch.c       # Lin-Kernighan + Or-Opt engine shared by LK, ILS, GRASP, ISPO and GA.
+│   │   ├── LocalSearch.c       # Lin-Kernighan + Or-Opt engine shared by LK, ILS, GRASP, ISPO and GA
 │   │   ├── LinKernighan.c
+│   │   ├── IteratedLocalSearch.c   # LocalSearch, kicked by segment exchanges
 │   │   ├── SimulatedAnnealing.c
-│   │   ├── GeneticAlgorithm.c
-│   │   ├── AntColony.c
 │   │   ├── TabuSearch.c
 │   │   ├── GRASP.c
-│   │   ├── IteratedLocalSearch.c   # Lin-Kernighan + Or-Opt descent, kicked by segment exchanges.
-│   │   └── ISPO.c              # Discrete PSO (mobile operators) + memetic local search.
-│   ├── vrp/                    # Vehicle Routing, with optional time windows (CVRP.c)
-│   ├── atsp/                   # Asymmetric TSP (ATSP.c)
-│   └── mst/                    # Minimum Spanning Tree utilities (used by Christofides.c & LowerBound_MST.c).
-│       └── Prim_MST.c
+│   │   ├── AntColony.c
+│   │   ├── GeneticAlgorithm.c
+│   │   └── ISPO.c              # Discrete PSO (mobile operators) + memetic local search
+│   ├── atsp/ATSP.c             # Asymmetric TSP
+│   ├── vrp/CVRP.c              # Vehicle routing, with optional time windows
+│   ├── lowerBounds/            # LowerBound_MST.c, LowerBound_HeldKarp.c
+│   ├── mst/Prim_MST.c          # Minimum spanning tree (used by Christofides.c and LowerBound_MST.c)
+│   └── graph/
+│       ├── Graph.c             # Graph ADT, by the AED professors
+│       ├── SortedList.c        # Used by Graph.c, also theirs
+│       ├── NamedGraph.c        # Graph whose vertices have names
+│       ├── HashMap.c           # Simple map (vertexId, cityName), for NamedGraph
+│       ├── PriorityQueue.c     # Indexed min-heap (used by Greedy and NeighbourList)
+│       ├── NeighbourList.c     # k-nearest-neighbour candidate lists
+│       ├── DistanceMatrix.c    # Dense N*N edge-weight cache for O(1) lookups
+│       ├── TSPLIB.c            # Reads TSPLIB (.tsp / .atsp / .vrp) and Solomon (.txt) files
+│       └── Trace.c             # Optional hook that reports each step, for the GIFs and the demo
+├── tests/
+│   ├── run_tests.c             # Automated tests (make test)
+│   ├── fuzz_readers.c          # Fuzzer of the file readers (make fuzz)
+│   └── fuzz/                   # The files it starts from
+├── instances/                  # TSPLIB / CVRPLIB / Solomon files
 ├── graphs/                     # Predefined and generated graphs (.dot)
-├── builds/                      # build objects, when you run make, will go here.
-├── instances/                  # TSPLIB / CVRPLIB files for the command line tool
-├── tests/                      # Automated tests (make test) and the fuzzer of the file readers (make fuzz)
-├── tools/                      # Python scripts: plots, benchmark, GIFs, map of Portugal
-├── docs/benchmarks/            # Page with the nightly benchmark
-├── web/, docs/demo/            # Web demo: C interface and page
-├── TSPTest.c                   # Comparison driver (TSP_COMPARISON)
-├── TSP.c                       # Command line tool (TSP)
-├── AlgorithmRegistry.c         # Every algorithm behind one signature
-├── Tour.c                      # Tour structure and utilities
-├── GraphFactory.c              # Predefined graph generation
+├── web/tsp_wasm.c              # Web demo: its C interface
+├── docs/
+│   ├── ARCHITECTURE.md         # The diagrams below, in mermaid
+│   ├── demo/                   # Web demo: page, and maps with roads
+│   └── benchmarks/             # Page with the nightly benchmark
+├── tools/
+│   ├── benchmark.py            # Runs the benchmark, and finds what got worse
+│   ├── plot_results.py         # Plots the CSV of the command line tool
+│   ├── make_demo_maps.py       # Makes the demo's maps
+│   ├── make_diagrams.py        # Draws the diagrams (make diagrams)
+│   └── make_gifs.sh            # Makes the animations (make gifs), with animate.c and render_gif.py
+├── builds/                     # Build objects, when you run make
 ├── Makefile
-├── LICENSE
-└── TravelingSalesmanProblem.h  # Main project header
+├── Dockerfile
+└── LICENSE
 ```
 
 **Note**: ISPO (from this paper: https://www.researchgate.net/publication/271285365_ISPO_A_New_Way_to_Solve_Traveling_Salesman_Problem) is now implemented in `implementations/metaheuristics/ISPO.c`.
@@ -207,7 +210,7 @@ The macro configurations for the metaheuristic algorithms can be tuned in header
 | **Tabu Search** | Meta-heuristic | $O(N^2 \times \text{Iterations}) = O(N^3 \times \text{TABU-MULTIPLIER})$ | Best-improvement 2-Opt search with a tabu list (recently-added edges are protected) plus an aspiration criterion; accepts worsening moves to escape local optima. |
 | **GRASP** | Meta-heuristic | $O(\text{Iterations} \times (N^2 + \text{descent}))$ | Multi-start: each restart builds a randomized-greedy tour (restricted-candidate-list nearest neighbour) then improves it with Lin-Kernighan; keeps the best. Reaches the optimum on several instances (e.g. Swiss42, Bays29). |
 | **Iterated Local Search** | Meta-heuristic | $O(N)$ per kick, $N \times \text{ILS-MULTIPLIER}$ kicks | Keeps one tour and repeats: local segment-exchange kick, Lin-Kernighan + Or-Opt descent around the kick only, roll back if worse. The best heuristic here (finds the optimum of A280; averages under 0.2% over it on pcb442). |
-| **ISPO** | Meta-heuristic | $O(\text{Particles} \times \text{Iterations} \times N^2)$ | Discrete PSO whose velocity is a "mobile sequence" of move-a-city-*k*-steps operators (Wang, Mu & Zhu 2013), hybridised with a memetic local search descent on every particle. Near-optimal on the tested instances (e.g. optimal on Bays29/Oliver30/Swiss42, ~0.5% on kroA100). |
+| **ISPO** | Meta-heuristic | $O(\text{Particles} \times \text{Iterations} \times N^2)$ | Discrete PSO whose velocity is a "mobile sequence" of move-a-city-*k*-steps operators (Wang, Mu & Zhu 2013), hybridised with a memetic local search descent on every particle. Optimal on the tested instances of up to 100 cities, but slow. |
 | **Lower Bound MST**     | Utility         | $O(N^2)$                          | Provides a minimum cost estimate using a **Minimum Spanning Tree**. |
 | **Lower Bound Held-Karp Lagrangian Relaxation**     | Utility         | $O(N^2)$ per iteration                          | Provides a minimum cost estimate using a **Held-Karp Lagrangian Relaxation**. |
 
@@ -329,8 +332,8 @@ pip install ziglang     # a C compiler that targets WebAssembly
 make demo               # http://localhost:8000/demo/
 ```
 
-- **Maps:** an open one, or Portugal, with 30 cities to choose from, and real roads and distances ([OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, routed by OSRM; made by `tools/make_portugal_map.py`).
-- **Problems:** one tour, one tour where there and back differ (wind on the open map, the roads themselves in Portugal), and deliveries by several vans, with or without set times.
+- **Maps:** an open one, or one with real roads and distances ([OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, routed by OSRM; made by `tools/make_demo_maps.py`): the municipality of Oliveira do Bairro (47 places), the district of Aveiro (100), Portugal, the Iberian Peninsula, France, Italy, and Europe's capitals (30 each).
+- **Problems:** one tour, one tour where there and back differ (wind on the open map, the roads themselves on the others), and deliveries by several vans, with or without set times (over several days on the largest maps).
 - **Races:** two algorithms side by side.
 - **Links and files:** "Copy link" shares the cities, the algorithm and the run. TSPLIB files can be opened and downloaded, and the downloads work with `./TSP`.
 
@@ -454,7 +457,7 @@ The project includes, out-of-the-box:
 * **A non-metric graph:** `CreateNonMetricGraph8`, where the triangle inequality is deliberately violated; christofides' 1.5x guarantee does **not** hold here (it lands ~30% over the optimum) and the MST/HK-Lagrangian bounds loosen -- but Held-Karp still gives the exact optimum, so you can see the difference.
 * **TSPLIB Graphs**: `CreateEil51Graph`, `CreateOliver30Graph`, `CreateSwiss42Graph`, `CreateBays29Graph`, `CreateKroA100Graph` and `CreateA280Graph` (for which ACTUAL best tour costs are presented).
 
-For $N \le 20$, Held-Karp provides ACTUAL best tour costs for the other algorithms (non-TSPLIB). For $N$ over that it would be infeasible to run that algorithm. So, unless you KNOW the actual best tour cost for your algorithm, you won't have any guarantee, because for $N \ge 20$ the exact algorithms do not have runtime to proceed (testing would be too slow)... \
+For graphs with no known optimum, the driver measures errors against Held-Karp, which only runs up to $N = 20$. Above that, Branch & Bound (1-tree) and Branch & Cut still give the actual best tour, up to 70 and 100 cities. \
 **Read `GraphFactory.c`** for more info on how you can pass the actualBestTourCost parameter to the Test Driver functions.
 
 Graph outputs in DOT format are saved in `graphs/` and can be visualized directly in VSCODE with **Graphviz** extension or via terminal (or even pasted on their website):
@@ -469,8 +472,8 @@ dot -Tpng graphs/testGraph.dot -o graphs/testGraph.png
 
 ## Notes
 * Some of these will fail for very sparse graphs... Test it and try. That's connected to how TSP is defined.
-* For small graphs ($N \le 12$), Exhaustive Search guarantees optimal results. However, it is disabled. Uncomment to enable.
-* For medium-sized graphs ($N \le 100$), heuristics like Christofides, Greedy, and Nearest Neighbor are recommended and will provide good approximations.
+* For small graphs ($N \le 12$), Exhaustive Search guarantees optimal results. The driver runs it up to 10 cities, and up to 12 with pruning.
+* For medium-sized graphs ($N \le 100$), Branch & Cut finds the optimum, usually in seconds.
 * For large graphs ($N > 100$), use Iterated Local Search. For a quick answer, Lin-Kernighan or GRASP; all run on A280 ($N=280$) in about a second or less.
 3-Opt, Tabu, Genetic and ISPO are gated off above 100 cities in the driver, and Ant Colony above 60: they are much slower, and no better.
 * Use the local-search improvements (2-Opt, Or-Opt, 3-Opt, Lin-Kernighan) as a post-processing step to refine heuristic solutions. 
@@ -488,7 +491,7 @@ It can still be comparatively slow because of the population-wide crossover/fitn
 `implementations/vrp/CVRP.c` solves the *capacitated vehicle routing problem*: several vehicles of limited capacity leave one depot and together serve every customer, minimising total distance.
 
 * **Clarke-Wright savings**, in the setting it was invented for.
-* **Ruin & recreate**: repeatedly takes out a few neighbouring customers and reinserts each where it is cheapest, accepting results as Simulated Annealing does. It finds the optimum of E-n22-k4 (375) and A-n32-k5 (784) in under half a second.
+* **Ruin & recreate**: repeatedly takes out a few neighbouring customers and reinserts each where it is cheapest, accepting results as Simulated Annealing does. In about a second or less, it finds the optimum of E-n22-k4 (375) with all of 20 seeds, and that of A-n32-k5 (784) with 16 of them; the other 4 stop 5.5% above.
 
 The number of vehicles is not limited; the solution uses as many routes as minimise the distance.
 
@@ -605,7 +608,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 - GitHub: [@nelsonramosua](https://github.com/nelsonramosua).
 - LinkedIn: [Nelson Ramos](https://www.linkedin.com/in/nelsonrocharamos/).
 
-November 2025 - January 2026 - September 2026.
+November 2025 - January 2026 - September 2026 - December 2026.
 
 (This project, once again I remind you, used work of other people on the internet, that can be found in the links throughout its implementations)!
 

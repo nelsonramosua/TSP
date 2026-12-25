@@ -12,10 +12,13 @@ body:
       label: Area
       description: What part of the project is your question about?
       options:
-        - Exact algorithms (ExhaustiveSearch, HeldKarp)
+        - Exact algorithms (ExhaustiveSearch, HeldKarp, Branch & Bound, Branch & Cut)
         - Heuristics (Greedy, NearestNeighbour, NearestInsertion, FarthestInsertion, ClarkeWright, Christofides)
-        - Meta-heuristics (2-Opt, Or-Opt, 3-Opt, SA, ACO, GA)
+        - Meta-heuristics (2-Opt, Or-Opt, 3-Opt, Lin-Kernighan, ILS, SA, Tabu, GRASP, ISPO, ACO, GA)
         - Lower Bounds (MST, Held-Karp LR)
+        - Asymmetric TSP and vehicle routing
+        - Command line tool / file readers
+        - Web demo
         - Graph / NamedGraph / Tour ADT
         - GraphFactory / adding graphs
         - Build system (Makefile)

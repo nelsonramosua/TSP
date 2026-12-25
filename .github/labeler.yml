@@ -21,6 +21,24 @@ graph-utils:
       - headers/HashMap.h
       - headers/SortedList.h
 
+atsp:
+  - changed-files:
+    - any-glob-to-any-file: implementations/atsp/**
+
+vehicle-routing:
+  - changed-files:
+    - any-glob-to-any-file: implementations/vrp/**
+
+web-demo:
+  - changed-files:
+    - any-glob-to-any-file:
+      - docs/demo/**
+      - web/**
+
+tests:
+  - changed-files:
+    - any-glob-to-any-file: tests/**
+
 lower-bounds:
   - changed-files:
     - any-glob-to-any-file:
@@ -43,7 +61,7 @@ graph-factory:
       - GraphFactory.c
       - headers/GraphFactory.h
 
-tour:
+tour-adt:
   - changed-files:
     - any-glob-to-any-file: Tour.c
 
