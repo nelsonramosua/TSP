@@ -9,6 +9,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.2.0] — 2026-12-25
+
 ### Added
 - **More maps with real roads in the web demo**: the municipality of Oliveira do Bairro, the district of Aveiro, the Iberian Peninsula, France, Italy and Europe (100 cities). `tools/make_demo_maps.py` (before: `make_portugal_map.py`) makes any of them.
 - On the largest maps, deliveries at set times may take several days.
@@ -192,7 +194,8 @@ The old README claim that a PQ would speed up MST is thus retracted.
 
 ---
 
-[Unreleased]: https://github.com/nelsonramosua/TSP/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/nelsonramosua/TSP/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/nelsonramosua/TSP/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/nelsonramosua/TSP/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/nelsonramosua/TSP/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/nelsonramosua/TSP/releases/tag/v1.0.0
