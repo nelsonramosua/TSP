@@ -14,8 +14,8 @@ const ROUTING = [
 
 let cities = [];         // see problem.js. In vehicle routing the first one is the depot
 let file = null;         // where the cities came from, if from a file
-let country = null;      // portugal.json, while its map is in use
-let portugal = null;     // portugal.json, once loaded
+let country = null;      // the map with roads in use, if any
+const loaded = {};       // those already fetched, by id
 let results = [];        // { algorithm, frames, ms }, for the current scenario
 let shown = [];          // the results on the maps: none, one, or two in a race
 let playing = 0;         // requestAnimationFrame handle
@@ -31,7 +31,7 @@ const isRouting = () => KINDS[kind()].routes;
 const scenario = () => ({ kind: kind(), cities, country, file, wind: $("wind").value, capacity: $("capacity").valueAsNumber });
 const algorithms = () => (isRouting() ? ROUTING : KINDS[kind()].directed ? solvers.filter((a) => a.directed) : solvers);
 const byIndex = (index) => algorithms().find((a) => a.index === Number(index));
-const formatLength = (length) => (country ? `${Math.round(length)} km` : length.toFixed(file && !KINDS[kind()].directed && kind() !== "vrptw" ? 0 : 1));
+const formatLength = (length) => (country ? `${length.toFixed(MAPS[country.id].isLocal ? 1 : 0)} km` : length.toFixed(file && !KINDS[kind()].directed && kind() !== "vrptw" ? 0 : 1));
 
 // { d, windows }; throws an Error, for the user to read, if a customer is out of reach
 function computed() {
@@ -60,9 +60,7 @@ function frameOf(result) {
 function wayBetween(a, b) {
   const [from, to] = [cities[a], cities[b]];
   if (!country || a === b) return [[from.x, from.y], [to.x, to.y]];
-  const flat = country.roads[`${Math.min(from.place, to.place)},${Math.max(from.place, to.place)}`];
-  const points = Array.from({ length: flat.length / 2 }, (_, i) => [flat[2 * i], flat[2 * i + 1]]);
-  return from.place < to.place ? points : points.reverse();
+  return roadBetween(country, from.place, to.place);
 }
 
 function drawArrow(ctx, points, size) {
@@ -111,8 +109,11 @@ function drawRoutes(ctx, path, lightness, scale) {
 
 function drawCountry(ctx, style, scale) {
   ctx.beginPath();
-  for (let i = 0; i < country.outline.length; i += 2) ctx.lineTo(country.outline[i], country.outline[i + 1]);
-  ctx.closePath();
+  for (const outline of country.outlines) {
+    ctx.moveTo(outline[0], outline[1]);
+    for (let i = 2; i < outline.length; i += 2) ctx.lineTo(outline[i], outline[i + 1]);
+    ctx.closePath();
+  }
   ctx.fillStyle = style.getPropertyValue("--land");
   ctx.fill();
   ctx.strokeStyle = style.getPropertyValue("--line");
@@ -352,9 +353,15 @@ function refreshControls() {
   $("random-n").max = limit;
   $("cvrp-options").hidden = !isRouting();
   $("times-hint").hidden = !KINDS[kind()].timed;
+  const days = daysOf({ country });
+  $("times-back").textContent = days > 1 ? `by the end of day ${days}, driving day and night` : "by 24:00";
   $("wind-options").hidden = !KINDS[kind()].directed || country !== null;
   $("road-hint").hidden = !KINDS[kind()].directed || country === null;
-  $("portugal-options").hidden = $("attribution").hidden = country === null;
+  $("road-options").hidden = $("attribution").hidden = country === null;
+  if (country) {
+    $("main-places").textContent = MAPS[country.id].mainLabel;
+    $("ferries").hidden = !MAPS[country.id].ferries;
+  }
   $("open-hint").hidden = country !== null;
   $("download").disabled = $("copy-link").disabled = cities.length < 3;
 
@@ -377,27 +384,26 @@ function setStatus(text, isError = false) {
   $("status").classList.toggle("error", isError);
 }
 
-async function loadPortugal() {
-  if (!portugal) {
-    const response = await fetch("portugal.json");
+async function loadMap(id) {
+  if (!loaded[id]) {
+    const response = await fetch(`maps/${id}.json`);
     if (!response.ok) throw new Error(`The map could not be loaded (HTTP ${response.status}).`);
-    portugal = await response.json();
-    $("attribution").textContent = portugal.attribution;
+    loaded[id] = { ...await response.json(), id };
   }
-  return portugal;
+  $("attribution").textContent = loaded[id].attribution;
+  return loaded[id];
 }
 
-const DISTRICT_CAPITALS = 18; // they come first in portugal.json
 const places = (count) => Array.from({ length: count }, (_, place) => placeCity(country, place));
 
 async function setMap(name) {
   try {
-    const next = name === "portugal" ? await loadPortugal() : null;
-    if (document.querySelector("[name=map]:checked").value !== name) return; // changed again while loading
+    const next = name === "open" ? null : await loadMap(name);
+    if ($("place").value !== name) return; // changed again while loading
     country = next;
-    setCities(country ? places(DISTRICT_CAPITALS) : randomCities(40));
+    setCities(country ? places(MAPS[name].main) : randomCities(40));
   } catch (error) {
-    document.querySelector("[name=map][value=open]").checked = true;
+    $("place").value = country?.id ?? "open";
     setStatus(error.message, true);
   }
 }
@@ -438,13 +444,14 @@ $("random").onclick = () => {
   const shuffled = places(country.cities.length).map((c) => [Math.random(), c]).sort((a, b) => a[0] - b[0]);
   setCities(shuffled.slice(0, count).map(([, c]) => c));
 };
-$("capitals").onclick = () => setCities(places(DISTRICT_CAPITALS));
+$("main-places").onclick = () => setCities(places(MAPS[country.id].main));
 $("all-places").onclick = () => setCities(places(country.cities.length));
 $("clear").onclick = () => setCities([]);
 $("algorithm").onchange = $("opponent").onchange = refreshControls;
 $("capacity").oninput = $("wind").onchange = reset;
 for (const radio of document.querySelectorAll("[name=problem]")) radio.onchange = () => { fillAlgorithms(); reset(); };
-for (const radio of document.querySelectorAll("[name=map]")) radio.onchange = () => setMap(radio.value);
+$("place").append(...Object.entries(MAPS).map(([id, { name }]) => new Option(`${name}, by road`, id)));
+$("place").onchange = () => setMap($("place").value);
 $("play").onclick = () => (playing ? stop() : play());
 $("frame").oninput = () => { stop(); showFrame($("frame").valueAsNumber); };
 const observer = new ResizeObserver(draw);
@@ -470,8 +477,8 @@ $("copy-link").onclick = async () => {
 async function openLink() {
   if (!location.hash.includes("problem=")) return;
   try {
-    const text = location.hash.slice(1);
-    const link = fromLink(text, text.includes("map=portugal") ? await loadPortugal() : null, maxCities);
+    const text = location.hash.slice(1), id = roadMapIn(text);
+    const link = fromLink(text, id && await loadMap(id), maxCities);
     adopt(link.scenario);
     const choose = (select, id) => {
       const algorithm = algorithms().find((a) => a.id === id);
@@ -488,7 +495,7 @@ async function openLink() {
 
 function adopt({ kind: nextKind, cities: nextCities, country: nextCountry = null, file: nextFile = null, wind, capacity }) {
   document.querySelector(`[name=problem][value=${nextKind}]`).checked = true;
-  document.querySelector(`[name=map][value=${nextCountry ? "portugal" : "open"}]`).checked = true;
+  $("place").value = nextCountry?.id ?? "open";
   if (wind) $("wind").value = wind;
   if (capacity) $("capacity").value = capacity;
   country = nextCountry;
