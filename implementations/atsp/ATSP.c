@@ -25,6 +25,7 @@
 #include "../../headers/Metaheuristics.h"
 #include "../../headers/Timer.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -145,8 +146,9 @@ Tour* ATSP_IteratedLocalSearch(const Graph* g, double seconds) {
     s.scratch = malloc(n * sizeof(unsigned int));
     s.queue = malloc(n * sizeof(unsigned int));
     s.queued = calloc(n, 1);
+    unsigned int* current = malloc(n * sizeof(unsigned int)); // the tour kicks start from; s.tour is the one being tried
     Tour* best = TourCreate(n);
-    if (!s.D || !s.nl || !s.tour || !s.pos || !s.scratch || !s.queue || !s.queued || !best) { TourDestroy(&best); goto done; }
+    if (!current || !s.D || !s.nl || !s.tour || !s.pos || !s.scratch || !s.queue || !s.queued || !best) { TourDestroy(&best); goto done; }
 
     double maxWeight = 0.0;
     for (size_t i = 0; i < (size_t)n * n; i++) if (s.D[i] != DBL_MAX && s.D[i] > maxWeight) maxWeight = s.D[i];
@@ -158,28 +160,39 @@ Tour* ATSP_IteratedLocalSearch(const Graph* g, double seconds) {
     descend(&s);
     double cost = tourCost(&s);
     memcpy(best->path, s.tour, n * sizeof(unsigned int));
+    memcpy(current, s.tour, n * sizeof(unsigned int));
 
+    // Accepting only improvements gets stuck: without reversals, some better tours are several moves away, uphill first.
+    // So slightly worse tours are accepted too, as in Simulated Annealing, and ever less so.
+    double bestCost = cost, T = 0.0;
+    const double edge = cost < s.penalty ? cost / n : 0.0;
     for (unsigned long it = 0;; it++) {
-        if (seconds > 0.0 ? it % 64 == 0 && TimerNow() - start >= seconds : it >= (unsigned long)ATSP_MULTIPLIER * n) break;
+        if (it % 64 == 0) {
+            double progress = seconds > 0.0 ? (TimerNow() - start) / seconds : (double)it / ((double)ATSP_MULTIPLIER * n);
+            if (progress >= 1.0) break;
+            T = ATSP_TEMPERATURE * edge * pow(0.01, progress);
+        }
         kick(&s);
         descend(&s);
         double candidate = tourCost(&s);
-        if (candidate <= cost + LS_EPS) { // equal is accepted too, to drift across plateaus
+        if (candidate <= cost + LS_EPS - T * log((rand() + 1.0) / (RAND_MAX + 1.0))) {
             cost = candidate;
-            memcpy(best->path, s.tour, n * sizeof(unsigned int));
+            memcpy(current, s.tour, n * sizeof(unsigned int));
+            if (cost < bestCost - LS_EPS) { bestCost = cost; memcpy(best->path, current, n * sizeof(unsigned int)); }
         } else {
-            memcpy(s.tour, best->path, n * sizeof(unsigned int));
+            memcpy(s.tour, current, n * sizeof(unsigned int));
             for (unsigned int i = 0; i < n; i++) s.pos[s.tour[i]] = i;
         }
     }
 
     best->path[n] = best->path[0];
-    best->cost = cost;
-    if (cost >= s.penalty) {
+    best->cost = bestCost;
+    if (bestCost >= s.penalty) {
         fprintf(stderr, "Warning: no valid tour found (graph too sparse?).\n");
         TourDestroy(&best);
     }
 done:
+    free(current);
     free(s.D); NeighbourListDestroy(&s.nl);
     free(s.tour); free(s.pos); free(s.scratch); free(s.queue); free(s.queued);
     return best;

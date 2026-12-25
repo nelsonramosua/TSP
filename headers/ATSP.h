@@ -14,8 +14,9 @@
 
 #include "../TravelingSalesmanProblem.h"
 
-#define ATSP_MULTIPLIER 200     // # kicks = ATSP_MULTIPLIER * numVertices
+#define ATSP_MULTIPLIER 1000     // # kicks = ATSP_MULTIPLIER * numVertices
 #define ATSP_NEIGHBOURS 8       // candidate successors per vertex
+#define ATSP_TEMPERATURE 1.0    // initial temperature, in average edges; it falls to 1% of that
 #define ATSP_KICK_LENGTH 15     // longest of the three stretches a kick rearranges
 
 // g is a weighted digraph. seconds > 0 replaces the number of kicks by a time limit. Uses rand().

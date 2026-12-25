@@ -480,7 +480,9 @@ Many papers minimise the number of vehicles first and the distance second; here 
 In a city with one-way streets, going from A to B may not cost the same as from B to A. 
 Most moves used here (2-Opt, Lin-Kernighan...) reverse part of the tour, which then changes the cost of every edge in it. `implementations/atsp/ATSP.c` is an Iterated Local Search that only exchanges stretches of the tour, never reversing them.
 
-It finds the optimum of br17 (39) and gets within about 0.2% on the TSPLIB instances tried, up to 170 cities. For these instances `TSP` also offers Nearest Neighbour and Held-Karp's exact dynamic programming (up to 20 cities), which work on directed graphs too.
+Slightly worse tours are accepted at first, as in Simulated Annealing: with improvements only, it often got stuck.
+
+On the TSPLIB instances tried, up to 170 cities, it averages at most 0.1% over the optimum (the worst single run was 0.6% over), and always finds that of br17 (39) and ftv33 (1286). For these instances `TSP` also offers Nearest Neighbour and Held-Karp's exact dynamic programming (up to 20 cities), which work on directed graphs too.
 
 ---
 
