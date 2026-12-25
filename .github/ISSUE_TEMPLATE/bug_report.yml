@@ -35,6 +35,9 @@ body:
       options:
         - Exhaustive Search
         - Exhaustive Search with Pruning
+        - Branch & Bound
+        - Branch & Bound (1-tree)
+        - Branch & Cut
         - Held-Karp (exact)
         - Nearest Neighbour
         - Greedy
@@ -45,11 +48,20 @@ body:
         - 2-Opt
         - Or-Opt
         - 3-Opt
+        - Lin-Kernighan
+        - Iterated Local Search
         - Simulated Annealing
+        - Tabu Search
+        - GRASP
+        - ISPO
         - Ant Colony Optimization
         - Genetic Algorithm
         - Lower Bound MST
         - Lower Bound Held-Karp
+        - Asymmetric TSP (ATSP)
+        - Vehicle routing (CVRP, VRPTW)
+        - Command line tool / file readers
+        - Web demo
         - Graph / Tour ADT
         - GraphFactory
         - Not sure / All of them

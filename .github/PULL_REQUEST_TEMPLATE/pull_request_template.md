@@ -38,6 +38,7 @@
 - [ ] `make` builds without errors.
 - [ ] `make CFLAGS="-Wall -Wextra -Werror -O3 -Iheaders"` passes with zero warnings.
 - [ ] `./TSP_COMPARISON 3` runs successfully.
+- [ ] `make -j test` passes.
 - [ ] `make runvc N=1` — Valgrind shows no leaks.
 - [ ] Tested on the new graph/algorithm specifically (output looks correct).
 

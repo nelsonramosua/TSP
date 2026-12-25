@@ -38,3 +38,4 @@ report/*.synctex.gz
 report/
 ./.clangd
 docs/benchmarks/history.json
+__pycache__/

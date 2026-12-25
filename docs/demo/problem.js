@@ -10,6 +10,22 @@ const WINDOW_HOURS = 3;
 const WIND_EFFECT = 0.4;    // sailing with the wind is this much cheaper, and against it this much dearer
 const WINDS = { N: [0, 1], NE: [-1, 1], E: [-1, 0], SE: [-1, -1], S: [0, -1], SW: [1, -1], W: [1, 0], NW: [1, 1] }; // where the wind *from* there blows to; y points down
 
+// The maps with roads, made by tools/make_demo_maps.py.
+//   main    a smaller choice of cities: how many (they come first in the file), and what to call them
+//   days    how long deliveries at set times may take: enough to go anywhere and return
+//   ferries whether some roads take one
+//   speed   in km/h, if not 90
+//   isLocal whether distances are short enough to show their decimals
+const MAPS = {
+  "oliveira-do-bairro": { name: "Oliveira do Bairro", main: 6, mainLabel: "City and towns", days: 1, speed: 45, isLocal: true },
+  aveiro: { name: "Aveiro district", main: 19, mainLabel: "Municipal seats", days: 1, speed: 60, isLocal: true },
+  portugal: { name: "Portugal", main: 18, mainLabel: "District capitals", days: 1 },
+  iberia: { name: "Iberian Peninsula", main: 15, mainLabel: "Largest cities", days: 2 },
+  france: { name: "France", main: 13, mainLabel: "Regional capitals and Nice", days: 2 },
+  italy: { name: "Italy", main: 19, mainLabel: "Regional capitals", days: 2, ferries: true },
+  europe: { name: "Europe", main: 25, mainLabel: "EU capitals", days: 6, ferries: true },
+};
+
 // The kinds of problem
 const KINDS = {
   tsp: { routes: false, directed: false, timed: false },
@@ -21,7 +37,7 @@ const KINDS = {
 // A city is { x, y } on the map, plus:
 //   demand      what it orders, 1 to 9
 //   moment      when it wants it, 0 to 35: from as early as possible to as late as possible
-//   place       on the map of Portugal only: its index in portugal.json
+//   place       on the maps with roads only: its index in the map's cities
 //   fileX/fileY from a file only: its coordinates there
 const digit = (limit) => Math.floor(Math.random() * limit);
 const newCity = (x, y, more = {}) => ({ x: Math.round(x), y: Math.round(y), demand: 1 + digit(9), moment: digit(36), ...more });
@@ -35,9 +51,9 @@ const placeCity = (country, place, more) => ({ ...newCity(0, 0, more), x: countr
 
 // ---------------------------------------------------------------- distances
 
-// scenario: { kind, cities, country (portugal.json, or null), file ({ name, scale }, or null), wind, capacity }
+// scenario: { kind, cities, country (a map with roads: its file in maps/, plus its id in MAPS; or null), file ({ name, scale }, or null), wind, capacity }
 
-// n*n distances, from row to column. In kilometres on the map of Portugal, in the file's units for a file, and otherwise in map units.
+// n*n distances, from row to column. In kilometres on the maps with roads, in the file's units for a file, and otherwise in map units.
 function distances({ kind, cities, country, file, wind }) {
   const n = cities.length, result = new Float64Array(n * n);
   const { directed, timed } = KINDS[kind];
@@ -60,17 +76,40 @@ function distances({ kind, cities, country, file, wind }) {
 }
 
 // Distance covered in an hour. On the open map, crossing it takes 5 hours.
-const speed = ({ country, file }) => (country ? 90 : (SIZE / 5) / (file ? file.scale : 1));
+const speed = ({ country, file }) => (country ? MAPS[country.id].speed ?? 90 : (SIZE / 5) / (file ? file.scale : 1));
+
+// The points of the road between two places, from the first to the second. The map has each road once, for a < b, as text (see polyline() in make_demo_maps.py).
+function roadBetween(country, a, b) {
+  const [low, high] = [Math.min(a, b), Math.max(a, b)], n = country.cities.length;
+  const text = country.roads[low * n - (low * (low + 1)) / 2 + high - low - 1];
+  const points = [], at = [0, 0];
+  for (let i = 0; i < text.length;) {
+    for (const axis of [0, 1]) {
+      let value = 0, shift = 0, digit;
+      do {
+        digit = text.charCodeAt(i++) - 63;
+        value |= (digit & 31) << shift;
+        shift += 5;
+      } while (digit >= 32);
+      at[axis] += value & 1 ? ~(value >> 1) : value >> 1;
+    }
+    points.push([...at]);
+  }
+  return a < b ? points : points.reverse();
+}
+
+const daysOf = ({ country }) => (country ? MAPS[country.id].days : 1);
 
 // When each customer may be served, in distance units since the start of the day (the solver takes time and distance as the same).
 // A window always leaves time to get there from the depot, and back.
 function timeWindows(scenario, d) {
   const n = scenario.cities.length, perHour = speed(scenario);
-  const day = DAY_HOURS * perHour, stay = SERVICE_HOURS * perHour, half = (WINDOW_HOURS / 2) * perHour;
+  const days = daysOf(scenario), day = (DAY_HOURS + 24 * (days - 1)) * perHour;
+  const stay = SERVICE_HOURS * perHour, half = ((WINDOW_HOURS * days) / 2) * perHour; // longer trips, longer windows
   const ready = new Float64Array(n), due = new Float64Array(n).fill(day), service = new Float64Array(n);
   for (let c = 1; c < n; c++) {
     const earliest = d[c], latest = day - stay - d[c * n];
-    if (latest < earliest) throw new Error(`${cityName(scenario, c)} is too far from the depot to go and return in a day.`);
+    if (latest < earliest) throw new Error(`${cityName(scenario, c)} is too far from the depot to go and return in time.`);
     const middle = earliest + (scenario.cities[c].moment / 35) * (latest - earliest);
     ready[c] = Math.max(0, middle - half);
     due[c] = Math.min(latest, middle + half);
@@ -83,7 +122,8 @@ const cityName = ({ country, cities }, c) => (country ? country.cities[cities[c]
 
 function clock(scenario, time) {
   const minutes = Math.round((DAY_START + time / speed(scenario)) * 60);
-  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
+  const hours = Math.floor(minutes / 60), after = `:${String(minutes % 60).padStart(2, "0")}`;
+  return daysOf(scenario) > 1 ? `day ${Math.floor(hours / 24) + 1} ${hours % 24}${after}` : hours + after;
 }
 
 // a route's customers, without the depot, out of [0, a, b, 0, c, 0]
@@ -116,11 +156,13 @@ const decode = (text, limit) => {
   return value;
 };
 
+const placeWidth = (country) => (country.cities.length > 36 ? 2 : 1);
+
 // Everything needed to see the same: { scenario, algorithm, opponent, seed } <-> the part of the address after #
 function toLink({ scenario, algorithm, opponent, seed }) {
   const { kind, cities, country, file, wind, capacity } = scenario;
-  const link = new URLSearchParams({ problem: kind, map: country ? "portugal" : file ? "file" : "open" });
-  const position = (c) => (country ? encode(c.place, 1) : file ? "" : encode(c.x, 2) + encode(c.y, 2));
+  const link = new URLSearchParams({ problem: kind, map: country ? country.id : file ? "file" : "open" });
+  const position = (c) => (country ? encode(c.place, placeWidth(country)) : file ? "" : encode(c.x, 2) + encode(c.y, 2));
   link.set("cities", cities.map((c) => position(c) + encode(c.demand, file ? 4 : 1) + encode(c.moment, 1)).join(""));
   if (file) {
     link.set("name", file.name);
@@ -134,13 +176,19 @@ function toLink({ scenario, algorithm, opponent, seed }) {
   return link.toString();
 }
 
-// Throws an Error with a message for people when the link makes no sense: it may have been cut, or tampered with. `country` is portugal.json.
+// which of MAPS a link is about, if any
+function roadMapIn(text) {
+  const map = new URLSearchParams(text).get("map");
+  return Object.hasOwn(MAPS, map ?? "") ? map : null;
+}
+
+// Throws an Error with a message for people when the link makes no sense: it may have been cut, or tampered with. `country` is the map that the link names (see roadMapIn), or null.
 function fromLink(text, country, maxCities) {
   const link = new URLSearchParams(text);
   const fail = () => { throw new Error("This link is damaged."); };
   const kind = link.get("problem"), map = link.get("map"), codes = link.get("cities") ?? "";
-  if (!Object.hasOwn(KINDS, kind) || !["open", "portugal", "file"].includes(map)) fail();
-  const width = { open: 6, portugal: 3, file: 5 }[map];
+  if (!Object.hasOwn(KINDS, kind) || !(country || map === "open" || map === "file")) fail();
+  const width = country ? placeWidth(country) + 2 : { open: 6, file: 5 }[map];
   const count = codes.length / width;
   if (!Number.isInteger(count) || count > maxCities) fail();
   const parts = Array.from({ length: count }, (_, i) => codes.slice(i * width, (i + 1) * width));
@@ -149,9 +197,9 @@ function fromLink(text, country, maxCities) {
 
   const more = (p) => ({ demand: decode(p.slice(0, -1), 36 ** 4), moment: decode(p.slice(-1), 36) });
   if (map === "open") scenario.cities = parts.map((p) => ({ x: decode(p.slice(0, 2), SIZE + 1), y: decode(p.slice(2, 4), SIZE + 1), ...more(p.slice(4)) }));
-  if (map === "portugal") {
+  if (country) {
     scenario.country = country;
-    scenario.cities = parts.map((p) => placeCity(country, decode(p[0], country.cities.length), more(p.slice(1))));
+    scenario.cities = parts.map((p) => placeCity(country, decode(p.slice(0, width - 2), country.cities.length), more(p.slice(-2))));
     if (new Set(scenario.cities.map((c) => c.place)).size !== count) fail();
   }
   if (map === "file") {
@@ -216,7 +264,7 @@ function readFile(text, maxCities) {
 function writeFile(scenario) {
   const { kind, cities, country, file, capacity } = scenario, { routes, directed, timed } = KINDS[kind];
   const n = cities.length, d = distances(scenario);
-  const base = (file?.name ?? (country ? `portugal${n}` : `demo${n}`)).replace(/[^\w.-]/g, "_");
+  const base = (file?.name ?? (country ? `${country.id}${n}` : `demo${n}`)).replace(/[^\w.-]/g, "_");
   const rows = (row) => cities.map((c, i) => row(c, i)).join("\n");
   const coordinates = (c) => (file ? [c.fileX, c.fileY] : [c.x, SIZE - c.y]).join(" ");
 

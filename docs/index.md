@@ -15,7 +15,7 @@ An educational implementation of **algorithms** to solve the Traveling Salesman 
 
 ## Links
 
-- **[Interactive demo]({{ "/demo/" | relative_url }})**: watch the algorithms run in your browser, on an open map or on the roads of Portugal, or race two of them
+- **[Interactive demo]({{ "/demo/" | relative_url }})**: watch the algorithms run in your browser, on an open map or on real roads, from one municipality to all of Europe, or race two of them
 - **[Nightly benchmarks]({{ "/benchmarks/" | relative_url }})**: how good and how fast each algorithm is
 - [GitHub Repository](https://github.com/nelsonramosua/TSP)
 - [README]({{ "/README.html" | relative_url }})

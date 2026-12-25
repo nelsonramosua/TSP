@@ -10,7 +10,7 @@
 <body>
 <header>
   <h1>Traveling Salesman, step by step</h1>
-  <p>Choose cities, on an open map or in Portugal, pick an algorithm and run it, or race two of them. This is the project's own C code, compiled to WebAssembly. <a href="../">About the project</a></p>
+  <p>Choose cities, on an open map or on the roads of Europe, pick an algorithm and run it, or race two of them. This is the project's own C code, compiled to WebAssembly. <a href="../">About the project</a></p>
 </header>
 
 <main>
@@ -40,10 +40,7 @@
   <section class="panel" aria-label="Controls">
     <fieldset>
       <legend>Map</legend>
-      <div class="choices">
-        <label><input type="radio" name="map" value="open" checked> Open map, straight lines</label>
-        <label><input type="radio" name="map" value="portugal"> Portugal, by road</label>
-      </div>
+      <select id="place" aria-label="Map"><option value="open">Open map, straight lines</option></select>
     </fieldset>
 
     <fieldset>
@@ -71,7 +68,7 @@
           <input id="capacity" type="number" min="1" max="999999" step="1" value="30">
         </div>
         <p class="hint">The square is the depot. The number beside each city is what it ordered. Every route starts and ends at the depot, within the van's capacity.</p>
-        <p id="times-hint" class="hint" hidden>Vans leave after 6:00 and are back by 24:00. Service, which takes 15 minutes, has to start within each city's times; whoever is early waits. Times that do not fit on the map are in the itinerary.</p>
+        <p id="times-hint" class="hint" hidden>Vans leave after 6:00 and are back <span id="times-back">by 24:00</span>. Service, which takes 15 minutes, has to start within each city's times; whoever is early waits. Times that do not fit on the map are in the itinerary.</p>
       </div>
     </fieldset>
 
@@ -83,12 +80,12 @@
         <button id="random" type="button">Generate</button>
         <button id="clear" type="button">Clear</button>
       </div>
-      <div id="portugal-options" hidden>
+      <div id="road-options" hidden>
         <div class="row">
-          <button id="capitals" type="button">District capitals</button>
+          <button id="main-places" type="button">District capitals</button>
           <button id="all-places" type="button">All cities</button>
         </div>
-        <p class="hint">Click a city to choose it or leave it out.</p>
+        <p class="hint">Click a city to choose it or leave it out.<span id="ferries" hidden> Some roads here go by ferry.</span></p>
       </div>
       <p id="open-hint" class="hint">Click the map to add a city, or a city to remove it.</p>
     </fieldset>

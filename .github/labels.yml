@@ -26,7 +26,7 @@
 
 - name: exact-algorithm
   color: "1d76db"
-  description: Relates to exact algorithms (ExhaustiveSearch, HeldKarp).
+  description: Relates to exact algorithms (ExhaustiveSearch, HeldKarp, Branch & Bound, Branch & Cut).
 
 - name: heuristic
   color: "0e8a16"
@@ -113,3 +113,23 @@
 - name: security
   color: "ee0701"
   description: Security or memory-safety issue.
+
+- name: atsp
+  color: "1d76db"
+  description: Relates to the asymmetric TSP.
+
+- name: vehicle-routing
+  color: "1d76db"
+  description: Relates to vehicle routing (CVRP, VRPTW).
+
+- name: mst
+  color: "1d76db"
+  description: Relates to the minimum spanning tree.
+
+- name: web-demo
+  color: "bfd4f2"
+  description: Relates to the web demo.
+
+- name: tests
+  color: "c2e0c6"
+  description: Relates to the automated tests or the fuzzer.

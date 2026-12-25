@@ -145,6 +145,10 @@ benchmark: $(TSP_CLI)
 	python3 tools/benchmark.py run docs/benchmarks/history.json
 	python3 tools/benchmark.py check docs/benchmarks/history.json
 
+# Images of the README, from the mermaid in docs/ARCHITECTURE.md
+diagrams:
+	python3 tools/make_diagrams.py
+
 # Utility targets
 
 # Local CodeQL (local static analysis) run. 
@@ -234,6 +238,10 @@ help:
 	@echo "  make wasm         - Compile the algorithms to WebAssembly (needs: pip install ziglang)"
 	@echo "  make demo         - Same, then serve the demo on http://localhost:8000/demo/"
 	@echo ""
+	@echo "Documentation targets:"
+	@echo "  make diagrams     - Draw the diagrams of docs/ARCHITECTURE.md (needs playwright)"
+	@echo "  make gifs         - Make the animations (needs matplotlib and Pillow)"
+	@echo ""
 	@echo "Info targets:"
 	@echo "  make loc          - Line count per source file"
 	@echo "  make help         - Show this message"
@@ -242,4 +250,4 @@ help:
 	@echo "  make clean        - Remove build directory, the binary and the local CodeQL database and SARIF"
 	@echo ""
 
-.PHONY: all benchmark fuzz fuzz-libfuzzer run runvc clean rebuild loc help codeql gifs wasm demo test test-sanitize $(TEST_TARGETS)
+.PHONY: all diagrams benchmark fuzz fuzz-libfuzzer run runvc clean rebuild loc help codeql gifs wasm demo test test-sanitize $(TEST_TARGETS)
