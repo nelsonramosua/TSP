@@ -100,6 +100,7 @@ static void testExact(void) {
                 CHECK(near(solve("brute-pruned", g, what), expected), "%s", what);
                 CHECK(near(solve("bnb", g, what), expected), "%s", what);
                 CHECK(near(solve("bnb-1tree", g, what), expected), "%s", what);
+                CHECK(near(solve("bnc", g, what), expected), "%s", what);
                 if (n <= 8) CHECK(near(solve("brute", g, what), expected), "%s", what);
                 GraphDestroy(&g);
             }
@@ -108,6 +109,12 @@ static void testExact(void) {
         for (unsigned int seed = 1; seed <= 4; seed++) {
             Graph* g = randomGraph(14, (Kind)kind, seed);
             CHECK(near(solve("bnb-1tree", g, KIND_NAMES[kind]), solve("held-karp", g, KIND_NAMES[kind])), "%s n=14 seed=%u", KIND_NAMES[kind], seed);
+            GraphDestroy(&g);
+        }
+    for (int kind = 0; kind < NUM_KINDS; kind++)
+        for (unsigned int seed = 1; seed <= 6; seed++) {
+            Graph* g = randomGraph(20 + 2 * seed, (Kind)kind, seed);
+            CHECK(near(solve("bnc", g, KIND_NAMES[kind]), solve("bnb-1tree", g, KIND_NAMES[kind])), "%s n=%u seed=%u", KIND_NAMES[kind], 20 + 2 * seed, seed);
             GraphDestroy(&g);
         }
 
@@ -119,6 +126,7 @@ static void testExact(void) {
         TSPLIBInstance* in = load(known[i].file);
         if (!in) continue;
         CHECK(solve("bnb-1tree", in->graph->g, known[i].file) == known[i].optimum, "%s", known[i].file);
+        CHECK(solve("bnc", in->graph->g, known[i].file) == known[i].optimum, "%s", known[i].file);
         TSPLIBDestroy(&in);
     }
 }
@@ -292,6 +300,7 @@ static void testParser(void) {
         HEAD "NODE_COORD_SECTION\n1 0 0\n2 1 1\n2 2 2\nEOF\n",                               // duplicate id
         HEAD "NODE_COORD_SECTION\n1 0 0\n2 1 1\n4 2 2\nEOF\n",                               // id out of range
         HEAD "NODE_COORD_SECTION\n1 0 0\n2 nan 1\n3 2 2\nEOF\n",
+        HEAD "NODE_COORD_SECTION\n1 0 0\n2 1e308 1\n3 2 2\nEOF\n",                           // the distance overflows
         HEAD "NODE_COORD_SECTION\n1 0 0\n2 1 1\n3 2 2\nNODE_COORD_SECTION\n1 0 0\n2 1 1\n3 2 2\nEOF\n",
         "NODE_COORD_SECTION\n1 0 0\n",                                                       // before DIMENSION
         "DIMENSION: -5\n", "DIMENSION: 99999999\n", "DIMENSION: 3\nDIMENSION: 9\n",

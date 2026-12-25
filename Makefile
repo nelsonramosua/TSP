@@ -32,6 +32,8 @@ LIB_SRCS = $(GRAPH_DIR)/Graph.c \
          $(EXACT_DIR)/ExhaustiveSearchPruning.c \
          $(EXACT_DIR)/BranchAndBound.c \
          $(EXACT_DIR)/BranchAndBoundOneTree.c \
+         $(EXACT_DIR)/LinearProgram.c \
+         $(EXACT_DIR)/BranchAndCut.c \
          $(EXACT_DIR)/HeldKarp.c \
          $(HEUR_DIR)/NearestNeighbour.c \
          $(HEUR_DIR)/Greedy.c \

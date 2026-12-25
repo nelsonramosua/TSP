@@ -110,6 +110,10 @@ static void runTSPAlgorithms(NamedGraph* namedGraph, const char* graphName, doub
     executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
         .tspFun = BranchAndBoundOneTree_Adapter, .name = "Branch & Bound (1-tree)", .maxVertices = 70, .extra = NULL });
 
+    // 0.9. Branch & Cut (exact)
+    executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
+        .tspFun = BranchAndCut_Adapter, .name = "Branch & Cut", .maxVertices = 100, .extra = NULL });
+
     // 1. Held-Karp (only for GraphGetNumVertices(ng->g) <= 20)
     printf("\n[Held-Karp]\n");
     if (heldKarpTour) TourDisplay(heldKarpTour);
