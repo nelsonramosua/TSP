@@ -6,7 +6,7 @@
 //
 // You may freely use and change this code, it has no warranty, and it is not necessary to give me credit.
 
-// JavaScript writes the coordinates into demo_coords(), calls demo_solve(), and reads the recorded frames back from memory.
+// JavaScript writes the distances into demo_distances() (and what else the problem has), calls demo_solve() or demo_solve_routes(), and reads the recorded frames back from memory.
 // Frames come from the Trace hook.
 // Some algorithms emit a great many, so when the buffer fills up, every other frame is dropped and from then on only every 2nd (4th, ...) is kept.
 
@@ -24,8 +24,9 @@
 
 #define EXPORT(name) __attribute__((export_name(#name))) name
 
-static double coords[2 * MAX_CITIES];
-static unsigned int demands[MAX_CITIES]; // CVRP only; city 0 is the depot
+static double distances[MAX_CITIES * MAX_CITIES]; // n*n of them: from row to column
+static unsigned int demands[MAX_CITIES];          // vehicle routing only, like the next ones; city 0 is the depot
+static double ready[MAX_CITIES], due[MAX_CITIES], service[MAX_CITIES];
 static unsigned int paths[MAX_FRAMES][MAX_LENGTH];
 static unsigned int counts[MAX_FRAMES]; // cities in the frame; fewer than N while a tour is under construction
 static double costs[MAX_FRAMES];
@@ -59,18 +60,23 @@ const char* EXPORT(demo_algorithm_name)(unsigned int i) { return ALGORITHMS[i].n
 unsigned int EXPORT(demo_algorithm_limit)(unsigned int i) { return ALGORITHMS[i].maxVertices; }
 int EXPORT(demo_algorithm_exact)(unsigned int i) { return ALGORITHMS[i].isExact; }
 
-double* EXPORT(demo_coords)(void) { return coords; }
+int EXPORT(demo_algorithm_digraphs)(unsigned int i) { return ALGORITHMS[i].takesDigraphs; }
+
+double* EXPORT(demo_distances)(void) { return distances; }
 unsigned int* EXPORT(demo_frame_path)(unsigned int f) { return paths[f]; }
 unsigned int EXPORT(demo_frame_count)(unsigned int f) { return counts[f]; }
 double EXPORT(demo_frame_cost)(unsigned int f) { return costs[f]; }
 
 unsigned int* EXPORT(demo_demands)(void) { return demands; }
+double* EXPORT(demo_ready)(void) { return ready; }
+double* EXPORT(demo_due)(void) { return due; }
+double* EXPORT(demo_service)(void) { return service; }
 
-static Graph* buildGraph(unsigned int n) {
-    Graph* g = n >= 3 && n <= MAX_CITIES ? GraphCreate(n, 0, 1) : NULL;
+static Graph* buildGraph(unsigned int n, int directed) {
+    Graph* g = n >= 3 && n <= MAX_CITIES ? GraphCreate(n, directed, 1) : NULL;
     for (unsigned int i = n; g && i-- > 0;) // downwards: see TSPLIB.c
-        for (unsigned int j = n; j-- > i + 1;)
-            GraphAddWeightedEdge(g, i, j, hypot(coords[2 * i] - coords[2 * j], coords[2 * i + 1] - coords[2 * j + 1]));
+        for (unsigned int j = n; j-- > (directed ? 0 : i + 1);)
+            if (i != j) GraphAddWeightedEdge(g, i, j, distances[(size_t)i * n + j]);
     return g;
 }
 
@@ -82,8 +88,9 @@ static void startRecording(unsigned int seed) {
 }
 
 // Returns the number of frames recorded (the last one is the final tour), or 0 on failure.
-unsigned int EXPORT(demo_solve)(unsigned int algorithm, unsigned int n, unsigned int seed) {
-    Graph* g = algorithm < NUM_ALGORITHMS ? buildGraph(n) : NULL;
+unsigned int EXPORT(demo_solve)(unsigned int algorithm, unsigned int n, int directed, unsigned int seed) {
+    int known = algorithm < NUM_ALGORITHMS && (!directed || ALGORITHMS[algorithm].takesDigraphs);
+    Graph* g = known ? buildGraph(n, directed) : NULL;
     if (!g) return 0;
     startRecording(seed);
     Tour* t = ALGORITHMS[algorithm].solve(g);
@@ -96,11 +103,12 @@ unsigned int EXPORT(demo_solve)(unsigned int algorithm, unsigned int n, unsigned
     return numFrames;
 }
 
-// The same for vehicle routing. improve: 0 = savings only, 1 = savings, then ruin & recreate.
-unsigned int EXPORT(demo_solve_cvrp)(int improve, unsigned int n, unsigned int capacity, unsigned int seed) {
-    Graph* g = buildGraph(n);
+// The same for vehicle routing. improve: 0 = savings only, 1 = savings, then ruin & recreate. timed: with time windows.
+unsigned int EXPORT(demo_solve_routes)(int improve, unsigned int n, unsigned int capacity, int timed, unsigned int seed) {
+    Graph* g = buildGraph(n, 0);
     if (!g) return 0;
     CVRPInstance in = { .g = g, .demand = demands, .capacity = capacity };
+    if (timed) { in.ready = ready; in.due = due; in.service = service; }
     startRecording(seed);
     CVRPSolution* s = improve ? CVRP_RuinRecreate(&in, CVRP_DEMO_ITERATIONS, 0.0) : CVRP_ClarkeWright(&in);
     TraceSet(NULL, NULL);

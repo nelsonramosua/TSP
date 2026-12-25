@@ -44,22 +44,27 @@ const ready = (async () => {
     name: readString(wasm.demo_algorithm_name(i)),
     limit: wasm.demo_algorithm_limit(i) || wasm.demo_max_cities(),
     exact: !!wasm.demo_algorithm_exact(i),
+    directed: !!wasm.demo_algorithm_digraphs(i),
   }));
   postMessage({ type: "ready", algorithms, maxCities: wasm.demo_max_cities() });
 })();
 ready.catch((error) => postMessage({ type: "error", message: `Could not load the solver: ${error.message}` }));
 
-// problem: { cities, seed, capacity, demands }; a problem with demands is a vehicle routing one, whose depot is the first city
-onmessage = async ({ data: { algorithm, problem: { cities, seed, capacity, demands } } }) => {
+// problem: { n, distances (n*n, from row to column), directed, seed } for a tour; for vehicle routing also { capacity, demands }, and perhaps { windows: { ready, due, service } }.
+// The depot is the first city.
+onmessage = async ({ data: { algorithm, problem } }) => {
   try {
     await ready;
   } catch { return; } // already reported
   try {
-    const n = cities.length;
-    new Float64Array(wasm.memory.buffer, wasm.demo_coords(), 2 * n).set(cities.flat());
-    if (demands) new Uint32Array(wasm.memory.buffer, wasm.demo_demands(), n).set(demands);
+    const { n, distances, directed, seed, capacity, demands, windows } = problem;
+    const write = (pointer, values, Type = Float64Array) => new Type(wasm.memory.buffer, pointer, values.length).set(values);
+    write(wasm.demo_distances(), distances);
+    if (demands) write(wasm.demo_demands(), demands, Uint32Array);
+    if (windows) for (const name of ["ready", "due", "service"]) write(wasm[`demo_${name}`](), windows[name]);
+
     const start = performance.now();
-    const count = demands ? wasm.demo_solve_cvrp(algorithm, n, capacity, seed) : wasm.demo_solve(algorithm, n, seed);
+    const count = demands ? wasm.demo_solve_routes(algorithm, n, capacity, windows ? 1 : 0, seed) : wasm.demo_solve(algorithm, n, directed ? 1 : 0, seed);
     const ms = performance.now() - start;
     if (!count) throw new Error("No solution found.");
 

@@ -9,6 +9,7 @@
   --city: #c2410c;
   --on-tour: #ffffff;
   --route-lightness: 0.5;
+  --land: #eaf0e6;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -21,6 +22,7 @@
     --city: #fb923c;
     --on-tour: #10201c;
     --route-lightness: 0.78;
+    --land: #24322e;
   }
 }
 * { box-sizing: border-box; }
@@ -52,6 +54,11 @@ legend span { font-weight: 400; color: var(--muted); }
 .choices { display: grid; margin-bottom: 8px; }
 .choices label { display: flex; gap: 8px; align-items: center; min-height: 32px; cursor: pointer; }
 .choices input { accent-color: var(--tour); }
+details { margin-top: 12px; }
+summary { cursor: pointer; min-height: 32px; }
+ol { margin: 4px 0; padding-left: 1.6em; }
+li { margin-bottom: 4px; overflow-wrap: anywhere; }
+#attribution { margin-top: 12px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
 button, select, input[type="number"] { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; min-height: 40px; }
 button { cursor: pointer; }
@@ -59,6 +66,8 @@ button:hover:enabled { border-color: var(--tour); }
 button:disabled, select:disabled { opacity: 0.55; cursor: default; }
 button.primary { background: var(--tour); border-color: var(--tour); color: var(--on-tour); font-weight: 600; min-width: 96px; }
 select { width: 100%; margin-bottom: 8px; }
+.row select { width: auto; margin-bottom: 0; }
+.hint + .hint { margin-top: 6px; }
 input[type="number"] { width: 84px; }
 :focus-visible { outline: 2px solid var(--city); outline-offset: 2px; }
 .hint, #status { margin: 0; color: var(--muted); font-size: 0.9rem; }

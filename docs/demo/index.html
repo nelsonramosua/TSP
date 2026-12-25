@@ -10,7 +10,7 @@
 <body>
 <header>
   <h1>Traveling Salesman, step by step</h1>
-  <p>Click the map to add cities, pick an algorithm and run it, or race two of them. This is the project's own C code, compiled to WebAssembly. <a href="../">About the project</a></p>
+  <p>Choose cities, on an open map or in Portugal, pick an algorithm and run it, or race two of them. This is the project's own C code, compiled to WebAssembly. <a href="../">About the project</a></p>
 </header>
 
 <main>
@@ -30,21 +30,48 @@
       <input id="frame" type="range" min="0" max="0" value="0" disabled aria-label="Step">
       <p id="race-note" class="hint" hidden>Both maps show the same share of each run's steps. Solving times are in the table.</p>
     </div>
+    <details id="itinerary" hidden>
+      <summary>Itinerary: <span id="itinerary-of"></span></summary>
+      <ol id="itinerary-lines"></ol>
+    </details>
+    <p id="attribution" class="hint" hidden></p>
   </section>
 
   <section class="panel" aria-label="Controls">
     <fieldset>
+      <legend>Map</legend>
+      <div class="choices">
+        <label><input type="radio" name="map" value="open" checked> Open map, straight lines</label>
+        <label><input type="radio" name="map" value="portugal"> Portugal, by road</label>
+      </div>
+    </fieldset>
+
+    <fieldset>
       <legend>Problem</legend>
       <div class="choices">
         <label><input type="radio" name="problem" value="tsp" checked> One tour</label>
+        <label><input type="radio" name="problem" value="atsp"> One tour, there and back differ</label>
         <label><input type="radio" name="problem" value="cvrp"> Deliveries by several vans</label>
+        <label><input type="radio" name="problem" value="vrptw"> Deliveries at set times</label>
       </div>
+      <div id="wind-options" hidden>
+        <div class="row">
+          <label for="wind">Wind from</label>
+          <select id="wind">
+            <option value="N">north ↓</option><option value="NE">north-east ↙</option><option value="E">east ←</option><option value="SE">south-east ↖</option>
+            <option value="S">south ↑</option><option value="SW">south-west ↗</option><option value="W" selected>west →</option><option value="NW">north-west ↘</option>
+          </select>
+        </div>
+        <p class="hint">Against the wind, a distance counts up to 40% more; with it, up to 40% less.</p>
+      </div>
+      <p id="road-hint" class="hint" hidden>Roads are not always as long in both directions.</p>
       <div id="cvrp-options" hidden>
         <div class="row">
           <label for="capacity">Van capacity</label>
-          <input id="capacity" type="number" min="9" max="999" value="30">
+          <input id="capacity" type="number" min="1" max="999999" step="1" value="30">
         </div>
-        <p class="hint">The square is the depot. The number beside each city is what it ordered; every route starts and ends at the depot, within the van's capacity.</p>
+        <p class="hint">The square is the depot. The number beside each city is what it ordered. Every route starts and ends at the depot, within the van's capacity.</p>
+        <p id="times-hint" class="hint" hidden>Vans leave after 6:00 and are back by 24:00. Service, which takes 15 minutes, has to start within each city's times; whoever is early waits. Times that do not fit on the map are in the itinerary.</p>
       </div>
     </fieldset>
 
@@ -54,12 +81,16 @@
         <label for="random-n">Random</label>
         <input id="random-n" type="number" min="3" max="200" value="40">
         <button id="random" type="button">Generate</button>
-      </div>
-      <div class="row">
-        <button id="portugal" type="button">Portugal's district capitals</button>
         <button id="clear" type="button">Clear</button>
       </div>
-      <p class="hint">Click a city to remove it.</p>
+      <div id="portugal-options" hidden>
+        <div class="row">
+          <button id="capitals" type="button">District capitals</button>
+          <button id="all-places" type="button">All cities</button>
+        </div>
+        <p class="hint">Click a city to choose it or leave it out.</p>
+      </div>
+      <p id="open-hint" class="hint">Click the map to add a city, or a city to remove it.</p>
     </fieldset>
 
     <fieldset>
@@ -74,6 +105,17 @@
       <p id="status" role="status">Loading the solver…</p>
     </fieldset>
 
+    <fieldset>
+      <legend>Share</legend>
+      <div class="row">
+        <button id="copy-link" type="button">Copy link</button>
+        <button id="open-file" type="button">Open file</button>
+        <button id="download" type="button">Download</button>
+        <input id="file" type="file" accept=".tsp,.vrp" hidden>
+      </div>
+      <p class="hint">Files are TSPLIB's (.tsp, .vrp). Downloads also work with the command line tool.</p>
+    </fieldset>
+
     <h2>Results on this map</h2>
     <table>
       <thead><tr><th scope="col">Algorithm</th><th scope="col">Length</th><th scope="col">vs. best</th><th scope="col">Time</th></tr></thead>
@@ -82,6 +124,7 @@
     <p id="no-results" class="hint">Run a few algorithms to compare them. Select a result to replay it.</p>
   </section>
 </main>
+<script src="problem.js"></script>
 <script src="demo.js"></script>
 </body>
 </html>
