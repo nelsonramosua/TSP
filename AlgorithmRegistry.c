@@ -13,7 +13,7 @@
 
 static Tour* nearestNeighbour(const Graph* g) { return NearestNeighbour_FindTour(g, 0); }
 
-// The improvement methods refine a Nearest Neighbour tour, as in TSPTest.c.
+// The improvement methods refine a Nearest Neighbour tour.
 static Tour* improve(const Graph* g, Tour* (*method)(const Graph*, Tour*)) {
     Tour* seed = nearestNeighbour(g);
     return seed ? method(g, seed) : NULL; // works in place and returns the seed

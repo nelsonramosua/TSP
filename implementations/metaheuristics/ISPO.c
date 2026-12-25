@@ -124,6 +124,93 @@ static double descend(LocalSearch* s, unsigned int* path) {
     return LocalSearchCost(s);
 }
 
+// ---- swarm -------------------------------------------------------------------------------------
+
+typedef struct {
+    unsigned int n;
+    double* D;
+    LocalSearch* search;
+    unsigned int* X;        // particle positions: that of particle p starts at X[p * n]
+    unsigned int* pbest;    // personal bests, likewise
+    double* pbestCost;
+    unsigned int* gbest;    // best tour of all
+    double gbestCost;
+    MobileSeq* V;           // per-particle velocities
+    MobileSeq A, B, newV;   // reusable scratch sequences
+    unsigned int* work;     // scratch for differences
+} Swarm;
+
+static void copyPath(unsigned int* to, const unsigned int* from, unsigned int n) { for (unsigned int i = 0; i < n; i++) to[i] = from[i]; }
+
+static void destroySwarm(Swarm* s) {
+    if (s->V) { for (unsigned int p = 0; p < ISPO_PARTICLES; p++) mseqFree(&s->V[p]); }
+    mseqFree(&s->A); mseqFree(&s->B); mseqFree(&s->newV);
+    LocalSearchDestroy(&s->search);
+    free(s->D); free(s->X); free(s->pbest); free(s->pbestCost); free(s->gbest); free(s->V); free(s->work);
+}
+
+// returns 0 on failure (destroySwarm must be called all the same)
+static int allocSwarm(Swarm* s, const Graph* g) {
+    unsigned int n = GraphGetNumVertices(g);
+    unsigned int vcap = 3 * n + 4; // velocity length is bounded (w<1 shrinks the old velocity each step)
+
+    *s = (Swarm){ .n = n, .gbestCost = DBL_MAX };
+    s->D = DistanceMatrixBuild(g);
+    s->search = LocalSearchCreate(g);
+    s->X = malloc((size_t)ISPO_PARTICLES * n * sizeof(unsigned int));
+    s->pbest = malloc((size_t)ISPO_PARTICLES * n * sizeof(unsigned int));
+    s->pbestCost = malloc(ISPO_PARTICLES * sizeof(double));
+    s->gbest = malloc(n * sizeof(unsigned int));
+    s->work = malloc(n * sizeof(unsigned int));
+    s->V = calloc(ISPO_PARTICLES, sizeof(MobileSeq));
+    if (!s->D || !s->search || !s->X || !s->pbest || !s->pbestCost || !s->gbest || !s->work || !s->V) return 0;
+
+    for (unsigned int p = 0; p < ISPO_PARTICLES; p++) if (!mseqInit(&s->V[p], vcap)) return 0;
+    return mseqInit(&s->A, n + 1) && mseqInit(&s->B, n + 1) && mseqInit(&s->newV, vcap);
+}
+
+// Empty velocities, pbest = self, gbest = best.
+// The first particle is seeded with a Nearest-Neighbour tour rather than a random permutation, so gbest starts at least as good as NN and the swarm has a good basin to pull toward -- pure random init leaves discrete PSO drifting far from the optimum on larger instances.
+// Just one: more collapses swarm diversity and hurts small instances.
+static void initSwarm(Swarm* s, const Graph* g) {
+    unsigned int n = s->n;
+    for (unsigned int p = 0; p < ISPO_PARTICLES; p++) {
+        unsigned int* xp = &s->X[(size_t)p * n];
+        Tour* nn = p == 0 ? NearestNeighbour_FindTour(g, (unsigned int)(rand() % (int)n)) : NULL;
+        if (nn) { copyPath(xp, nn->path, n); TourDestroy(&nn); }
+        else randomPermutation(xp, n);
+
+        s->pbestCost[p] = tourCost(s->D, n, xp);
+        copyPath(&s->pbest[(size_t)p * n], xp, n);
+        if (s->pbestCost[p] < s->gbestCost) { s->gbestCost = s->pbestCost[p]; copyPath(s->gbest, xp, n); }
+    }
+    s->gbestCost = descend(s->search, s->gbest); // start gbest at a local optimum
+}
+
+// moves particle p; w is its inertia
+static void moveParticle(Swarm* s, unsigned int p, double w) {
+    unsigned int n = s->n;
+    unsigned int* xp = &s->X[(size_t)p * n];
+    unsigned int* best = &s->pbest[(size_t)p * n];
+
+    // new velocity = (w * old V) ++ (c1*r1 * (X->pbest)) ++ (c2*r2 * (X->gbest))
+    buildDifference(xp, best, n, &s->A, s->work);
+    buildDifference(xp, s->gbest, n, &s->B, s->work);
+    s->newV.len = 0;
+    appendScaled(&s->newV, &s->V[p], w);
+    appendScaled(&s->newV, &s->A, ISPO_C1 * ((double)rand() / RAND_MAX));
+    appendScaled(&s->newV, &s->B, ISPO_C2 * ((double)rand() / RAND_MAX));
+    s->V[p].len = 0;
+    appendScaled(&s->V[p], &s->newV, 1.0); // copy newV into V[p] (bounded by its capacity)
+
+    // position update, then intensify to a local optimum (memetic step -- the paper's hybrid neighbourhood, applied per particle so the swarm searches over local optima rather than raw random tours that never rival gbest).
+    applySeq(xp, n, &s->V[p]);
+    double c = descend(s->search, xp);
+
+    if (c < s->pbestCost[p]) { s->pbestCost[p] = c; copyPath(best, xp, n); }
+    if (c < s->gbestCost) { s->gbestCost = c; copyPath(s->gbest, xp, n); }
+}
+
 // ------------------------------------------------------------------------------------------------
 
 Tour* ISPO_FindTour(const Graph* g) {
@@ -131,102 +218,30 @@ Tour* ISPO_FindTour(const Graph* g) {
     if (n < 2) return NULL;
     if (n < 4) return NearestNeighbour_FindTour(g, 0); // at most one distinct tour
 
-    unsigned int P = ISPO_PARTICLES;
-    unsigned int vcap = 3 * n + 4; // velocity length is bounded (w<1 shrinks the old velocity each step)
-
-    double* D = DistanceMatrixBuild(g);
-    LocalSearch* search = LocalSearchCreate(g);
-    unsigned int* X = malloc((size_t)P * n * sizeof(unsigned int));       // particle positions
-    unsigned int* pbest = malloc((size_t)P * n * sizeof(unsigned int));   // personal bests
-    double* pbestCost = malloc(P * sizeof(double));
-    unsigned int* gbest = malloc(n * sizeof(unsigned int));
-    unsigned int* work = malloc(n * sizeof(unsigned int));                // scratch for differences
-    MobileSeq* V = malloc(P * sizeof(MobileSeq));                         // per-particle velocities
-    MobileSeq A = {0}, B = {0}, newV = {0};                               // reusable scratch sequences
-    int seqOk = V != NULL;
-    for (unsigned int p = 0; seqOk && p < P; p++) seqOk = mseqInit(&V[p], vcap);
-    seqOk = seqOk && mseqInit(&A, n + 1) && mseqInit(&B, n + 1) && mseqInit(&newV, vcap);
-
-    if (!D || !search || !X || !pbest || !pbestCost || !gbest || !work || !seqOk) {
-        if (V) { for (unsigned int p = 0; p < P; p++) mseqFree(&V[p]); }
-        mseqFree(&A); mseqFree(&B); mseqFree(&newV);
-        free(D); LocalSearchDestroy(&search); free(X); free(pbest); free(pbestCost); free(gbest); free(work); free(V);
-        return NULL;
-    }
-
-    // initialize swarm: empty velocities, pbest = self, gbest = best.
-    // A few particles are seeded with Nearest-Neighbour tours (from varied starts) rather than random permutations, so gbest starts at least as good as NN and the swarm has good basins to pull toward -- pure random init leaves discrete PSO drifting far from the optimum on larger instances.
-    unsigned int seeded = 1; // just one NN seed -- more collapses swarm diversity and hurts small instances
-    double gbestCost = DBL_MAX;
-    for (unsigned int p = 0; p < P; p++) {
-        unsigned int* xp = &X[(size_t)p * n];
-        if (p < seeded) {
-            Tour* nn = NearestNeighbour_FindTour(g, (unsigned int)(rand() % (int)n));
-            if (nn) { for (unsigned int i = 0; i < n; i++) xp[i] = nn->path[i]; TourDestroy(&nn); }
-            else randomPermutation(xp, n);
-        } else {
-            randomPermutation(xp, n);
-        }
-        V[p].len = 0;
-        double c = tourCost(D, n, xp);
-        for (unsigned int i = 0; i < n; i++) pbest[(size_t)p * n + i] = xp[i];
-        pbestCost[p] = c;
-        if (c < gbestCost) { gbestCost = c; for (unsigned int i = 0; i < n; i++) gbest[i] = xp[i]; }
-    }
-
-    gbestCost = descend(search, gbest); // start gbest at a local optimum
+    Swarm s;
+    if (!allocSwarm(&s, g)) { destroySwarm(&s); return NULL; }
+    initSwarm(&s, g);
 
     unsigned int stagnation = 0;
     for (unsigned int iter = 0; iter < ISPO_ITERATIONS; iter++) {
         double w = ISPO_W_MAX - (ISPO_W_MAX - ISPO_W_MIN) * ((double)iter / ISPO_ITERATIONS);
-        double gPrev = gbestCost;
+        double gPrev = s.gbestCost;
 
-        for (unsigned int p = 0; p < P; p++) {
-            unsigned int* xp = &X[(size_t)p * n];
-
-            // new velocity = (w * old V) ++ (c1*r1 * (X->pbest)) ++ (c2*r2 * (X->gbest))
-            buildDifference(xp, &pbest[(size_t)p * n], n, &A, work);
-            buildDifference(xp, gbest, n, &B, work);
-            newV.len = 0;
-            appendScaled(&newV, &V[p], w);
-            appendScaled(&newV, &A, ISPO_C1 * ((double)rand() / RAND_MAX));
-            appendScaled(&newV, &B, ISPO_C2 * ((double)rand() / RAND_MAX));
-            V[p].len = 0;
-            appendScaled(&V[p], &newV, 1.0); // copy newV into V[p] (bounded by vcap)
-
-            // position update, then intensify to a local optimum (memetic step -- the paper's hybrid neighbourhood, applied per particle so the swarm searches over local optima rather than raw random tours that never rival gbest).
-            applySeq(xp, n, &V[p]);
-            double c = descend(search, xp);
-
-            if (c < pbestCost[p]) {
-                pbestCost[p] = c;
-                for (unsigned int i = 0; i < n; i++) pbest[(size_t)p * n + i] = xp[i];
-            }
-            if (c < gbestCost) {
-                gbestCost = c;
-                for (unsigned int i = 0; i < n; i++) gbest[i] = xp[i];
-            }
-        }
+        for (unsigned int p = 0; p < ISPO_PARTICLES; p++) moveParticle(&s, p, w);
 
         // re-initialize velocities if gbest has stalled for m iterations (the paper's restart rule)
-        if (gbestCost < gPrev - LS_EPS) stagnation = 0;
-        else if (++stagnation >= ISPO_STAGNATION) { for (unsigned int p = 0; p < P; p++) V[p].len = 0; stagnation = 0; }
+        if (s.gbestCost < gPrev - LS_EPS) stagnation = 0;
+        else if (++stagnation >= ISPO_STAGNATION) { for (unsigned int p = 0; p < ISPO_PARTICLES; p++) s.V[p].len = 0; stagnation = 0; }
     }
 
     Tour* tour = NULL;
-    if (gbestCost != DBL_MAX) {
-        tour = TourCreate(n);
-        if (tour) {
-            for (unsigned int i = 0; i < n; i++) tour->path[i] = gbest[i];
-            tour->path[n] = tour->path[0];
-            tour->cost = gbestCost;
-        }
-    } else {
-        fprintf(stderr, "Warning: ISPO found no valid tour (graph disconnected?).\n");
+    if (s.gbestCost == DBL_MAX) fprintf(stderr, "Warning: ISPO found no valid tour (graph disconnected?).\n");
+    else tour = TourCreate(n);
+    if (tour) {
+        copyPath(tour->path, s.gbest, n);
+        tour->path[n] = tour->path[0];
+        tour->cost = s.gbestCost;
     }
-
-    for (unsigned int p = 0; p < P; p++) mseqFree(&V[p]);
-    mseqFree(&A); mseqFree(&B); mseqFree(&newV);
-    free(D); LocalSearchDestroy(&search); free(X); free(pbest); free(pbestCost); free(gbest); free(work); free(V);
+    destroySwarm(&s);
     return tour;
 }

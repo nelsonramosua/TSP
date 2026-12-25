@@ -4,7 +4,7 @@
 //
 // November, 2025.
 //
-// You may freely use and change this code, it has no warranty, and it is not necessary to keep my credit. 
+// You may freely use and change this code, it has no warranty, and it is not necessary to keep my credit.
 
 #include "../../headers/NamedGraph.h"
 
@@ -21,7 +21,7 @@ NamedGraph* NamedGraphCreate(unsigned int numVertices) {
     ng->cityNames = calloc(numVertices, sizeof(char*));
     if (!ng->cityNames) { GraphDestroy(&ng->g); free(ng); return NULL; }
 
-    ng->nameToIndexMap = HashMapCreate(); 
+    ng->nameToIndexMap = HashMapCreate();
     if (!ng->nameToIndexMap) { free(ng->cityNames); GraphDestroy(&ng->g); free(ng); return NULL; }
 
     ng->numNamedVertices = 0;
@@ -50,25 +50,27 @@ void NamedGraphDestroy(NamedGraph** ng) {
 
 int NamedGraphSetCityName(NamedGraph* ng, unsigned int vertex, const char* name) {
     if (!ng || vertex >= GraphGetNumVertices(ng->g)) return 0;
-    
+
     // is there a name already (non-null)
     if (ng->cityNames[vertex]) {
-        // if name is being altered, remove old mapping.
-        HashMapRemove(ng->nameToIndexMap, ng->cityNames[vertex]); 
+        // if name is being altered, remove old mapping (unless another vertex took that name since).
+        if (HashMapGet(ng->nameToIndexMap, ng->cityNames[vertex]) == (int)vertex) HashMapRemove(ng->nameToIndexMap, ng->cityNames[vertex]);
         free(ng->cityNames[vertex]);
         ng->cityNames[vertex] = NULL;
+        ng->numNamedVertices--;
     }
-    
+
     // alloc and attribute new name
     if (name) {
         ng->cityNames[vertex] = strdup(name); // buffer overflow... but i'm too lazy. :)
-        if (ng->cityNames[vertex] == NULL) return 0; 
+        if (ng->cityNames[vertex] == NULL) return 0;
         // add/update new mapping in hashmap.
         if (HashMapPut(ng->nameToIndexMap, ng->cityNames[vertex], (int)vertex) == 0) {
             free(ng->cityNames[vertex]);
             ng->cityNames[vertex] = NULL;
             return 0;
         }
+        ng->numNamedVertices++;
         return 1;
     } else { ng->cityNames[vertex] = NULL; return 1; } // set to null
 }
@@ -80,18 +82,18 @@ const char* NamedGraphGetCityName(const NamedGraph* ng, unsigned int vertex) {
 
 int NamedGraphGetOrAssignIndex(NamedGraph* namedGraph, const char* name) {
     if (!namedGraph || !name) return -1;
-    
+
     int index = HashMapGet(namedGraph->nameToIndexMap, name);
     if (index != -1) return index; // found
-    
-    unsigned int newIndex = namedGraph->numNamedVertices;
+
+    // first vertex without a name (some may have been named by NamedGraphSetCityName)
+    unsigned int newIndex = 0;
+    while (newIndex < GraphGetNumVertices(namedGraph->g) && namedGraph->cityNames[newIndex]) newIndex++;
     if (newIndex >= GraphGetNumVertices(namedGraph->g)) {
         fprintf(stderr, "Error: Cannot assign name '%s'. Max vertices (%u) reached.\n", name, GraphGetNumVertices(namedGraph->g)); return -1;
     }
 
-    if (NamedGraphSetCityName(namedGraph, newIndex, name) == 0) return -1; 
+    if (NamedGraphSetCityName(namedGraph, newIndex, name) == 0) return -1;
 
-    namedGraph->numNamedVertices++; 
-    
     return (int)newIndex;
 }

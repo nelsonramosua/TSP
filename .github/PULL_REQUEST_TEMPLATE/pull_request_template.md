@@ -20,7 +20,7 @@
 | Algorithm name | |
 | Type (exact / heuristic / meta-heuristic) | |
 | Worst-case time complexity | |
-| Where registered in `TSPTest.c` | |
+| Id in `AlgorithmRegistry.c` | |
 | Header prototype added to `TravelingSalesmanProblem.h` | Yes / No |
 | Source / Reference | if applicable |
 

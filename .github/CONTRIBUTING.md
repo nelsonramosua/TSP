@@ -259,23 +259,9 @@ LIB_SRCS = ... \
          ...
 ```
 
-### 4. Register in `TSPTest.c`
+### 4. Register in `AlgorithmRegistry.c`
 
-Add an adapter and register in the `algorithms[]` array:
-
-```c
-// Adapter (in TSPTest.h or at the top of TSPTest.c)
-static Tour* LinKernighan_Adapter(const Graph* g, void* unused) {
-    (void)unused;
-    return LinKernighan_FindTour(g);
-}
-
-// In algorithms[] array
-{ LinKernighan_Adapter, "Lin-Kernighan", 150, NULL },
-//                                        ^ max N before skipping
-```
-
-Then add one line to `AlgorithmRegistry.c`, which exposes it to the `TSP` command line tool, the automated tests and the web demo:
+Add one line, which exposes it to the comparison driver, the `TSP` command line tool, the automated tests and the web demo:
 
 ```c
 // id    name             exact rand  max digraph function
@@ -355,7 +341,7 @@ static GraphTestCase testCases[] = {
 | CodeQL (security & quality) | `make codeql` (needs the CodeQL CLI bundle) |
 | Run all graphs | `./TSP_COMPARISON` |
 
-The automated tests (`tests/run_tests.c`) pick up every algorithm in `AlgorithmRegistry.c` and check that its tours are valid, that the reported cost is the real one and that it never beats the optimum. `TSPTest.c` is the comparison driver. When adding a new algorithm, also verify manually that:
+The automated tests (`tests/test_*.c`, one file per area) pick up every algorithm in `AlgorithmRegistry.c` and check that its tours are valid, that the reported cost is the real one and that it never beats the optimum. `TSPTest.c` is the comparison driver. When adding a new algorithm, also verify manually that:
 - It produces a valid tour (all vertices visited exactly once - `TourInvariant` asserts this).
 - The cost is plausible relative to other algorithms on the same graph.
 - It does not crash on any of the predefined graphs.
@@ -387,7 +373,7 @@ Before submitting a PR, confirm:
 - [ ] `./TSP_COMPARISON 3` runs and produces reasonable output.
 - [ ] `make runvc N=1` — Valgrind reports no leaks.
 - [ ] `make codeql` — no new CodeQL findings (if you have the CLI installed).
-- [ ] New algorithm registered in `TravelingSalesmanProblem.h` (prototype), `headers/TSPTest.h` (adapter), `TSPTest.c` (driver call), and `Makefile` (source).
+- [ ] New algorithm registered in `TravelingSalesmanProblem.h` (prototype), `AlgorithmRegistry.c`, and `Makefile` (source).
 - [ ] Algorithm table in `README.md` updated.
 - [ ] `CHANGELOG.md` updated under `[Unreleased]`.
 - [ ] No `TODO` / `FIXME` left in the code you added.

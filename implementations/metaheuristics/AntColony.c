@@ -15,141 +15,142 @@
 // Tune parameters in headers/Metaheuristics.h.
 
 #include "../../TravelingSalesmanProblem.h"
+#include "../../headers/DistanceMatrix.h"
 #include "../../headers/Metaheuristics.h"
 #include "../../headers/Trace.h"
 
-#include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
 #include <float.h>
 #include <string.h>
-#include <time.h>
 
-// Forward declarations:
+// Everything the ants share. Matrices are flat, n*n: entry (i, j) is at [i * n + j].
+typedef struct {
+    unsigned int n;         // cities, and also ants
+    double* D;              // distances
+    double* tau;            // pheromone level on each edge
+    double* eta;            // desirability of each edge (1/distance)
+    unsigned int* antTours; // ant k's tour starts at antTours[k * n]
+    double* antCosts;
+    int* visited;           // scratch, reset by each ant
+    double* probs;          // scratch of selectNextCity
+} Colony;
 
-static unsigned int selectNextCity(unsigned int current, const int* visited, double** tau, double** eta, double alpha, double beta, unsigned int numVertices, double* probs);
-static double tourCost(const Graph* g, const unsigned int* tour, unsigned int numVertices);
+static Colony* createColony(const Graph* g);
+static void destroyColony(Colony* c);
+static void buildAntTour(Colony* c, unsigned int* antTour);
+static void updatePheromones(Colony* c);
+static unsigned int selectNextCity(Colony* c, unsigned int current);
+static double tourCost(const Colony* c, const unsigned int* tour);
 
+// Parameters are in Metaheuristics.h.
 Tour* AntColony_FindTour(const Graph* g) {
     unsigned int numVertices = GraphGetNumVertices(g);
     if (numVertices < 2) return NULL;
 
     Tour* bestTour = TourCreate(numVertices);
-    if (!bestTour) return NULL;
-
-    // ACO parameters (change in Metaheuristics.h) (we could read MACROS direclty, but this is cleaner)
-    unsigned int numAnts = numVertices;
-    unsigned int numIterations = ACO_ITERATIONS;
-    double alpha = ACO_ALPHA;  // pheromone influence
-    double beta = ACO_BETA;   // heuristic influence
-    double rho = ACO_RHO;    // pheromone evaporation rate
-    double Q = ACO_Q;    // pheromone deposit factor
-
-    // alloc pheromone and heuristic matrices
-    double** tau = malloc(numVertices * sizeof(double*));
-    double** eta = malloc(numVertices * sizeof(double*));
-    if (!tau || !eta) { free(tau); free(eta); TourDestroy(&bestTour); return NULL; }
-    for (unsigned int i = 0; i < numVertices; i++) {
-        tau[i] = malloc(numVertices * sizeof(double));
-        eta[i] = malloc(numVertices * sizeof(double));
-
-        for (unsigned int j = 0; j < numVertices; j++) {
-            if (i == j) { tau[i][j] = 0.0; eta[i][j] = 0.0; }
-            else {
-                double w = GetEdgeWeight(g, i, j);
-                tau[i][j] = 1.0;              // init uniform pheromone
-                eta[i][j] = (w > 0.0 && w != DBL_MAX) ? 1.0 / w : 0.0; // heuristic = 1/distance (for minimzation)
-            }
-        }
-    }
-
-    // Reusable scratch, allocated ONCE (not per iteration): the ant tours live in one contiguous pool (ant k occupies antTours[k*numVertices .. k*numVertices+numVertices-1]), and visited/probs are reset each ant instead of being re-created on the stack.
-    unsigned int* antTours = malloc((size_t)numAnts * numVertices * sizeof(unsigned int));
-    double* antCosts = malloc(numAnts * sizeof(double));
-    int* visited = malloc(numVertices * sizeof(int));
-    double* probs = malloc(numVertices * sizeof(double));
-    if (!antTours || !antCosts || !visited || !probs) {
-        free(antTours); free(antCosts); free(visited); free(probs);
-        for (unsigned int i = 0; i < numVertices; i++) { free(tau[i]); free(eta[i]); }
-        free(tau); free(eta); TourDestroy(&bestTour); return NULL;
-    }
+    Colony* colony = createColony(g);
+    if (!bestTour || !colony) { TourDestroy(&bestTour); destroyColony(colony); return NULL; }
 
     double bestCost = DBL_MAX;
 
-    for (unsigned int iter = 0; iter < numIterations; iter++) {
-        // each ant builds a tour
-        for (unsigned int k = 0; k < numAnts; k++) {
-            unsigned int* antTour = &antTours[(size_t)k * numVertices];
-            for (unsigned int i = 0; i < numVertices; i++) visited[i] = 0;
-
-            // start ant at rand vertex
-            unsigned int current = rand() % numVertices;
-            antTour[0] = current;
-            visited[current] = 1;
-
-            // build rest of path (numVertices-1 steps)
-            for (unsigned int step = 1; step < numVertices; step++) {
-                unsigned int next = selectNextCity(current, visited, tau, eta, alpha, beta, numVertices, probs);
-                antTour[step] = next;
-                visited[next] = 1;
-                current = next;
-            }
-
-            // calc cost of completed tour
-            antCosts[k] = tourCost(g, antTour, numVertices);
+    for (unsigned int iter = 0; iter < ACO_ITERATIONS; iter++) {
+        for (unsigned int k = 0; k < numVertices; k++) {
+            unsigned int* antTour = &colony->antTours[(size_t)k * numVertices];
+            buildAntTour(colony, antTour);
+            colony->antCosts[k] = tourCost(colony, antTour);
 
             // update best tour
-            if (antCosts[k] < bestCost) {
-                bestCost = antCosts[k];
+            if (colony->antCosts[k] < bestCost) {
+                bestCost = colony->antCosts[k];
                 memcpy(bestTour->path, antTour, numVertices * sizeof(unsigned int));
             }
         }
-
-        // evaporate pheromones on all edgfes
-        for (unsigned int i = 0; i < numVertices; i++)
-            for (unsigned int j = 0; j < numVertices; j++)
-                tau[i][j] *= (1.0 - rho);
-
-        // deposit (new) pheromones based on how good ant tours wwere
-        for (unsigned int k = 0; k < numAnts; k++) {
-            const unsigned int* antTour = &antTours[(size_t)k * numVertices];
-            // delta is the amount of pheromone deposited Q / tourCost
-            double delta = Q / antCosts[k];
-
-            for (unsigned int i = 0; i < numVertices; i++) {
-                unsigned int a = antTour[i];
-                unsigned int b = antTour[(i + 1) % numVertices];
-
-                // deposit pheromones (undirected graph: deposit on both (u,v) and (v,u))
-                tau[a][b] += delta;
-                tau[b][a] += delta;
-            }
-        }
+        updatePheromones(colony);
         TraceEmit(bestTour->path, numVertices, numVertices, bestCost); // frame: best tour after this iteration
     }
+    destroyColony(colony);
 
     bestTour->path[numVertices] = bestTour->path[0]; // close the cycle
     bestTour->cost = bestCost;
-
-    // Free scratch and matrices
-    free(antTours); free(antCosts); free(visited); free(probs);
-    for (unsigned int i = 0; i < numVertices; i++) { free(tau[i]); free(eta[i]); }
-    free(tau); free(eta);
-
     return bestTour;
 }
 
-// tau is pheromone level on each edge.
-// eta is desirability/visibility of each edge (1/distance).
-// alpha is pheromone influence factor.
-// beta is heuristic influence factor.
-// probs is a caller-owned scratch buffer of numVertices doubles (reused across calls, not allocated here).
-static unsigned int selectNextCity(unsigned int current, const int* visited, double** tau, double** eta, double alpha, double beta, unsigned int numVertices, double* probs) {
+static Colony* createColony(const Graph* g) {
+    Colony* c = calloc(1, sizeof(Colony));
+    if (!c) return NULL;
+
+    unsigned int n = c->n = GraphGetNumVertices(g);
+    size_t nn = (size_t)n * n;
+    c->D = DistanceMatrixBuild(g);
+    c->tau = malloc(nn * sizeof(double));
+    c->eta = malloc(nn * sizeof(double));
+    c->antTours = malloc(nn * sizeof(unsigned int));
+    c->antCosts = malloc(n * sizeof(double));
+    c->visited = malloc(n * sizeof(int));
+    c->probs = malloc(n * sizeof(double));
+    if (!c->D || !c->tau || !c->eta || !c->antTours || !c->antCosts || !c->visited || !c->probs) { destroyColony(c); return NULL; }
+
+    for (size_t e = 0; e < nn; e++) { // (the diagonal has distance 0, and is never used: an ant does not stay where it is)
+        double w = c->D[e];
+        c->tau[e] = 1.0;                                             // init uniform pheromone
+        c->eta[e] = (w > 0.0 && w != DBL_MAX) ? 1.0 / w : 0.0; // heuristic = 1/distance (for minimization)
+    }
+    return c;
+}
+
+static void destroyColony(Colony* c) {
+    if (!c) return;
+    free(c->D); free(c->tau); free(c->eta); free(c->antTours); free(c->antCosts); free(c->visited); free(c->probs);
+    free(c);
+}
+
+// one ant's tour, from a random city
+static void buildAntTour(Colony* c, unsigned int* antTour) {
+    for (unsigned int i = 0; i < c->n; i++) c->visited[i] = 0;
+
+    unsigned int current = rand() % c->n;
+    antTour[0] = current;
+    c->visited[current] = 1;
+
+    for (unsigned int step = 1; step < c->n; step++) {
+        current = selectNextCity(c, current);
+        antTour[step] = current;
+        c->visited[current] = 1;
+    }
+}
+
+// pheromones evaporate everywhere, and each ant leaves more along its tour the shorter it is
+static void updatePheromones(Colony* c) {
+    size_t n = c->n;
+    for (size_t e = 0; e < n * n; e++) c->tau[e] *= (1.0 - ACO_RHO);
+
+    for (size_t k = 0; k < n; k++) {
+        const unsigned int* antTour = &c->antTours[k * n];
+        double delta = ACO_Q / c->antCosts[k];
+
+        for (size_t i = 0; i < n; i++) {
+            unsigned int a = antTour[i];
+            unsigned int b = antTour[(i + 1) % n];
+
+            // deposit pheromones (undirected graph: deposit on both (u,v) and (v,u))
+            c->tau[a * n + b] += delta;
+            c->tau[b * n + a] += delta;
+        }
+    }
+}
+
+// picks an unvisited city at random, in proportion to pheromone^ACO_ALPHA * desirability^ACO_BETA
+static unsigned int selectNextCity(Colony* c, unsigned int current) {
+    unsigned int numVertices = c->n;
+    const int* visited = c->visited;
+    const double* tau = &c->tau[(size_t)current * numVertices];
+    const double* eta = &c->eta[(size_t)current * numVertices];
+    double* probs = c->probs;
     double sum = 0.0;
 
-    // calc. product Pheromone^(alpha) * Heuristic^(beta) for unvisited neighbors
     for (unsigned int j = 0; j < numVertices; j++) {
-        if (!visited[j]) { probs[j] = pow(tau[current][j], alpha) * pow(eta[current][j], beta); sum += probs[j];}
+        if (!visited[j]) { probs[j] = pow(tau[j], ACO_ALPHA) * pow(eta[j], ACO_BETA); sum += probs[j]; }
         else probs[j] = 0.0;
     }
 
@@ -171,12 +172,10 @@ static unsigned int selectNextCity(unsigned int current, const int* visited, dou
     return 0; // return vertex 0 if all else fails...
 }
 
-static double tourCost(const Graph* g, const unsigned int* tour, unsigned int numVertices) {
+static double tourCost(const Colony* c, const unsigned int* tour) {
     double cost = 0.0;
-    // Iterate numVertices times (numVertices edges in the cycle)
-    for (unsigned int i = 0; i < numVertices; i++) {
-        // Edge is (tour[i], tour[(i + 1) % numVertices])
-        double w = GetEdgeWeight(g, tour[i], tour[(i + 1) % numVertices]);
+    for (unsigned int i = 0; i < c->n; i++) {
+        double w = DIST_AT(c->D, c->n, tour[i], tour[(i + 1) % c->n]);
         if (w == DBL_MAX) return DBL_MAX; // invalid edge
         cost += w;
     }

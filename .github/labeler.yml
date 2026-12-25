@@ -53,7 +53,8 @@ test-driver:
   - changed-files:
     - any-glob-to-any-file:
       - TSPTest.c
-      - headers/TSPTest.h
+      - AlgorithmRegistry.c
+      - headers/AlgorithmRegistry.h
 
 graph-factory:
   - changed-files:

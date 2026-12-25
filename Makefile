@@ -65,6 +65,7 @@ LIB_OBJS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(LIB_SRCS))
 TSP_COMPARISON = TSP_COMPARISON
 TSP_CLI = TSP
 TESTS = $(BUILD_DIR)/tests/run_tests
+TEST_OBJS := $(patsubst %.c,$(BUILD_DIR)/%.o,tests/run_tests.c tests/common.c $(wildcard tests/test_*.c))
 
 # Build targets
 
@@ -76,7 +77,7 @@ $(TSP_COMPARISON): $(LIB_OBJS) $(BUILD_DIR)/TSPTest.o
 $(TSP_CLI): $(LIB_OBJS) $(BUILD_DIR)/TSP.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
-$(TESTS): $(LIB_OBJS) $(BUILD_DIR)/tests/run_tests.o
+$(TESTS): $(LIB_OBJS) $(TEST_OBJS)
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
 $(BUILD_DIR):
@@ -108,7 +109,7 @@ runvc:
 # Test targets
 # Each group is a separate process, so `make -j test` runs them in parallel.
 
-TEST_GROUPS = parser exact heuristics robustness ils cvrp vrptw atsp cli
+TEST_GROUPS = structures graphs parser exact heuristics robustness ils cvrp vrptw atsp cli
 TEST_TARGETS = $(addprefix test-,$(TEST_GROUPS))
 
 test: $(TEST_TARGETS)

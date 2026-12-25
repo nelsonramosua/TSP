@@ -36,7 +36,7 @@ jobs:
           A few things to check before review:
           - **Builds cleanly**: `make CFLAGS="-Wall -Wextra -Werror -O3 -Iheaders"` passes with no errors.
           - **Valgrind**: `make runvc N=1` shows no leaks.
-          - **New algorithm**: if you added one, it appears in the README algorithm table and is registered in `TSPTest.c`.
+          - **New algorithm**: if you added one, it appears in the README algorithm table and is registered in `AlgorithmRegistry.c`.
           - **No new TODOs**: resolve any `TODO`/`FIXME` you introduced.
 
           The automated CI will run all checks. Thanks for contributing!

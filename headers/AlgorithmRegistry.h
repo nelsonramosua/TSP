@@ -6,7 +6,7 @@
 //
 // You may freely use and change this code, it has no warranty, and it is not necessary to give me credit.
 
-// Used by the command line tool, the tests and the web demo. To expose a new algorithm to all three, add one line to AlgorithmRegistry.c.
+// Used by the comparison driver, the command line tool, the tests and the web demo. To add a new algorithm to all of them, add one line to AlgorithmRegistry.c.
 
 #ifndef _ALGORITHM_REGISTRY_H_
 #define _ALGORITHM_REGISTRY_H_

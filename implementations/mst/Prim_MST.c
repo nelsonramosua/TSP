@@ -13,7 +13,7 @@
 // SO, we deliberately keep the array scan here; the PriorityQueue ADT is used where it actually helps (Greedy).
 // This is the trap my old README note fell into.
 
-#include "../../TravelingSalesmanProblem.h"
+#include "../../headers/PrimMST.h"
 
 #include <stdlib.h>
 #include <float.h>
@@ -21,7 +21,6 @@
 
 // Prim helper
 static double Prim_Internal(const Graph* g, int* parentOut /* may be NULL */);
-double Prim_CalculateMSTCost(const Graph* g);
 
 Graph* MST_PrimGraph(const Graph* g) {
     unsigned int numVertices = GraphGetNumVertices(g);

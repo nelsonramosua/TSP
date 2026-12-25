@@ -48,14 +48,13 @@ TSP/
 ├── TravelingSalesmanProblem.h  # Main project header: the graph and every algorithm
 ├── TSPTest.c                   # Comparison driver (TSP_COMPARISON)
 ├── TSP.c                       # Command line tool (TSP)
-├── AlgorithmRegistry.c         # Every TSP algorithm behind one signature: for the tool, the tests and the demo
+├── AlgorithmRegistry.c         # Every TSP algorithm behind one signature: for the driver, the tool, the tests and the demo
 ├── GraphFactory.c              # Predefined and random graphs
 ├── Tour.c                      # Tour ADT
 ├── headers/                    # One header per module, plus:
 │   ├── Metaheuristics.h        # Parameters of the meta-heuristics
 │   ├── OneTree.h               # What Branch & Cut borrows from Branch & Bound (1-tree)
-│   ├── Timer.h                 # Wall clock
-│   └── TSPTest.h               # Adapters for the comparison driver
+│   └── Timer.h                 # Wall clock
 ├── implementations/
 │   ├── exact/
 │   │   ├── ExhaustiveSearch.c
@@ -101,7 +100,9 @@ TSP/
 │       ├── TSPLIB.c            # Reads TSPLIB (.tsp / .atsp / .vrp) and Solomon (.txt) files
 │       └── Trace.c             # Optional hook that reports each step, for the GIFs and the demo
 ├── tests/
-│   ├── run_tests.c             # Automated tests (make test)
+│   ├── run_tests.c             # Automated tests (make test): runs one group
+│   ├── test_*.c                # The tests, by area: structures, graphs, parser, exact, heuristics, local_search, routing, atsp, cli
+│   ├── tests.h, common.c       # What they share
 │   ├── fuzz_readers.c          # Fuzzer of the file readers (make fuzz)
 │   └── fuzz/                   # The files it starts from
 ├── instances/                  # TSPLIB / CVRPLIB / Solomon files
