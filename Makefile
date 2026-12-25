@@ -53,6 +53,7 @@ LIB_SRCS = $(GRAPH_DIR)/Graph.c \
          $(META_DIR)/AntColony.c \
          $(META_DIR)/GeneticAlgorithm.c \
          $(SRC_DIR)/vrp/CVRP.c \
+         $(SRC_DIR)/atsp/ATSP.c \
          AlgorithmRegistry.c \
          GraphFactory.c \
          Tour.c
@@ -105,7 +106,7 @@ runvc:
 # Test targets
 # Each group is a separate process, so `make -j test` runs them in parallel.
 
-TEST_GROUPS = parser exact heuristics robustness ils cvrp cli
+TEST_GROUPS = parser exact heuristics robustness ils cvrp vrptw atsp cli
 TEST_TARGETS = $(addprefix test-,$(TEST_GROUPS))
 
 test: $(TEST_TARGETS)

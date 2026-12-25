@@ -1,4 +1,4 @@
-// IteratedLocalSearch.c - Iterated Local Search (ILS) for TSP: Lin-Kernighan + Or-Opt descent, kicked by a double bridge.
+// IteratedLocalSearch.c - Iterated Local Search (ILS) for TSP: Lin-Kernighan + Or-Opt descent, kicked by exchanging two stretches of the tour.
 //
 // ILS_MULTIPLIER * N kicks (or as many as fit in the time given); each one costs O(N) at worst, usually far less.
 //
@@ -9,7 +9,7 @@
 // You may freely use and change this code, it has no warranty, and it is not necessary to give me credit.
 
 // GRASP restarts from scratch every time and so throws away everything it learned. ILS instead keeps ONE good tour and repeats:
-//   1. Kick: swap two short neighbouring stretches of the tour (a "double bridge" -- the classic move that 2-Opt and Lin-Kernighan cannot easily undo).
+//   1. Kick: swap two short neighbouring stretches of the tour. That reverses nothing, so 2-Opt and Lin-Kernighan, whose moves are all reversals, cannot easily undo it.
 //   2. Descend, but only around the cities the kick touched.
 //   3. Keep the result if it is not worse, otherwise roll back.
 // Because the kick is local, step 2 looks at a handful of cities instead of all N, so tens of thousands of kicks fit in a second.

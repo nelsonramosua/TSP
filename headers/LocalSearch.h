@@ -41,7 +41,7 @@ double LocalSearchSetTour(LocalSearch* s, const unsigned int* path);
 // Lin-Kernighan + Or-Opt moves around the queued cities until none improves. Returns the total gain (>= 0).
 double LocalSearchDescend(LocalSearch* s);
 
-// Exchanges two short adjacent stretches of the tour (a localized double bridge) and queues their ends. Uses rand(). Returns the change in cost.
+// Exchanges two short adjacent stretches of the tour and queues their ends. Uses rand(). Returns the change in cost.
 double LocalSearchKick(LocalSearch* s);
 
 // Rollback returns to the tour as it was at the last checkpoint (or SetTour).

@@ -121,11 +121,11 @@ static int readWeights(Parser* p) {
         }
     }
 
-    if (p->format == EF_FULL)
+    if (p->format == EF_FULL && !p->inst->isAsymmetric)
         for (unsigned int i = 0; i < n; i++)
             for (unsigned int j = i + 1; j < n; j++)
                 if (p->W[(size_t)i * n + j] != p->W[(size_t)j * n + i])
-                    return fail(p, "the matrix is asymmetric (ATSP is not supported)", NULL);
+                    return fail(p, "the matrix is asymmetric, but TYPE is not ATSP", NULL);
     return 1;
 }
 
@@ -184,7 +184,8 @@ static int parse(Parser* p) {
         if (!strcmp(key, "NAME")) snprintf(in->name, sizeof(in->name), "%.*s", (int)sizeof(in->name) - 1, value);
         else if (!strcmp(key, "TYPE")) {
             // some files append a comment after the type, e.g. "TSP (M.~Hofmeister)"
-            if (strncmp(value, "TSP", 3) != 0 && strncmp(value, "CVRP", 4) != 0) return fail(p, "unsupported TYPE", value);
+            if (!strncmp(value, "ATSP", 4)) in->isAsymmetric = 1;
+            else if (strncmp(value, "TSP", 3) != 0 && strncmp(value, "CVRP", 4) != 0) return fail(p, "unsupported TYPE", value);
         }
         else if (!strcmp(key, "DIMENSION")) {
             long n = strtol(value, NULL, 10);
@@ -248,13 +249,20 @@ static int buildGraph(Parser* p) {
     if (p->type != EW_EXPLICIT && !in->x) return fail(p, "missing NODE_COORD_SECTION", NULL);
     if (p->hasDemand != p->hasCapacity) return fail(p, "a CVRP needs both CAPACITY and DEMAND_SECTION", NULL);
 
+    if (in->isAsymmetric && p->format != EF_FULL) return fail(p, "an ATSP needs a FULL_MATRIX", NULL);
+
     in->graph = NamedGraphCreate(n);
     if (!in->graph) return fail(p, "out of memory", NULL);
+    if (in->isAsymmetric) { // NamedGraph only makes undirected graphs
+        GraphDestroy(&in->graph->g);
+        in->graph->g = GraphCreate(n, 1, 1);
+    }
 
     // Both loops run downwards on purpose: adjacency lists are sorted linked lists, so every insertion lands at the head (O(1)).
     // Upwards, each one would walk the whole list, making this O(N^3).
     for (unsigned int i = n; i-- > 0;)
-        for (unsigned int j = n; j-- > i + 1;) {
+        for (unsigned int j = n; j-- > (in->isAsymmetric ? 0 : i + 1);) {
+            if (i == j) continue;
             double w = p->W ? p->W[(size_t)i * n + j] : nodeDistance(p->type, in->x[i], in->y[i], in->x[j], in->y[j]);
             GraphAddWeightedEdge(in->graph->g, i, j, w);
         }
@@ -276,10 +284,67 @@ TSPLIBInstance* TSPLIBRead(const char* path) {
     return p.inst;
 }
 
+TSPLIBInstance* SolomonRead(const char* path) {
+    FILE* f = fopen(path, "r");
+    if (!f) { fprintf(stderr, "Error: cannot open %s.\n", path); return NULL; }
+
+    TSPLIBInstance* in = calloc(1, sizeof(TSPLIBInstance));
+    unsigned int room = 128;
+    double (*rows)[6] = malloc(room * sizeof(double[6])); // x, y, demand, ready, due, service
+    int ok = in && rows && fscanf(f, "%63s", in->name) == 1;
+
+    // the vehicle count (not used) and capacity follow "CAPACITY"; the customers follow "SERVICE TIME", numbered from 0, the depot
+    char word[64] = "";
+    double vehicles, capacity = 0.0;
+    while (ok && strcmp(word, "CAPACITY") != 0) ok = fscanf(f, "%63s", word) == 1;
+    ok = ok && fscanf(f, "%lf %lf", &vehicles, &capacity) == 2 && capacity >= 1.0 && capacity <= INT_MAX;
+    while (ok && strcmp(word, "SERVICE") != 0) ok = fscanf(f, "%63s", word) == 1;
+    ok = ok && fscanf(f, "%63s", word) == 1 && !strcmp(word, "TIME");
+
+    unsigned int n = 0, id;
+    while (ok && fscanf(f, "%u", &id) == 1) {
+        if (n == room) {
+            void* grown = room < TSPLIB_MAX_DIMENSION ? realloc(rows, 2 * room * sizeof(double[6])) : NULL;
+            if (!grown) { ok = 0; break; }
+            rows = grown;
+            room *= 2;
+        }
+        double* r = rows[n];
+        ok = id == n && fscanf(f, "%lf %lf %lf %lf %lf %lf", &r[0], &r[1], &r[2], &r[3], &r[4], &r[5]) == 6;
+        for (int k = 0; k < 6; k++) ok = ok && isfinite(r[k]) && (k < 2 || r[k] >= 0.0);
+        ok = ok && r[2] <= INT_MAX && r[3] <= r[4];
+        n++;
+    }
+    ok = ok && n >= 2 && feof(f);
+    fclose(f);
+
+    if (ok) {
+        in->dimension = n;
+        in->capacity = (unsigned int)capacity;
+        in->x = malloc(n * sizeof(double)); in->y = malloc(n * sizeof(double));
+        in->demand = malloc(n * sizeof(unsigned int));
+        in->ready = malloc(n * sizeof(double)); in->due = malloc(n * sizeof(double)); in->service = malloc(n * sizeof(double));
+        in->graph = NamedGraphCreate(n);
+        ok = in->x && in->y && in->demand && in->ready && in->due && in->service && in->graph;
+    }
+    for (unsigned int i = 0; ok && i < n; i++) {
+        in->x[i] = rows[i][0]; in->y[i] = rows[i][1];
+        in->demand[i] = (unsigned int)rows[i][2];
+        in->ready[i] = rows[i][3]; in->due[i] = rows[i][4]; in->service[i] = rows[i][5];
+    }
+    for (unsigned int i = n; ok && i-- > 0;) // downwards: see buildGraph
+        for (unsigned int j = n; j-- > i + 1;) GraphAddWeightedEdge(in->graph->g, i, j, hypot(in->x[i] - in->x[j], in->y[i] - in->y[j]));
+
+    free(rows);
+    if (!ok) { fprintf(stderr, "Error: %s: not a valid Solomon instance.\n", path); TSPLIBDestroy(&in); }
+    return in;
+}
+
 void TSPLIBDestroy(TSPLIBInstance** p) {
     if (!p || !*p) return;
     NamedGraphDestroy(&(*p)->graph);
     free((*p)->x); free((*p)->y); free((*p)->demand);
+    free((*p)->ready); free((*p)->due); free((*p)->service);
     free(*p);
     *p = NULL;
 }

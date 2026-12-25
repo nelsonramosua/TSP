@@ -12,8 +12,10 @@
 
 #include "../TravelingSalesmanProblem.h"
 #include "../headers/AlgorithmRegistry.h"
+#include "../headers/ATSP.h"
 #include "../headers/CVRP.h"
 #include "../headers/GraphFactory.h"
+#include "../headers/Timer.h"
 #include "../headers/TSPLIB.h"
 
 #include <math.h>
@@ -270,9 +272,10 @@ static void testParser(void) {
         HEAD "NODE_COORD_SECTION\n1 0 0\n2 1 1\n3 2 2\nNODE_COORD_SECTION\n1 0 0\n2 1 1\n3 2 2\nEOF\n",
         "NODE_COORD_SECTION\n1 0 0\n",                                                       // before DIMENSION
         "DIMENSION: -5\n", "DIMENSION: 99999999\n", "DIMENSION: 3\nDIMENSION: 9\n",
-        "TYPE: ATSP\n", "TYPE: TSP\nDIMENSION: 3\nEDGE_WEIGHT_TYPE: XRAY1\n",
+        "TYPE: TSP\nDIMENSION: 3\nEDGE_WEIGHT_TYPE: XRAY1\n",
         MATRIX "FULL_MATRIX\nEDGE_WEIGHT_SECTION\n0 1 2\n9 0 3\n2 3 0\nEOF\n",               // asymmetric
         MATRIX "UPPER_ROW\nEDGE_WEIGHT_SECTION\n1 -2 3\nEOF\n",
+        "TYPE: ATSP\nDIMENSION: 3\nEDGE_WEIGHT_TYPE: EXPLICIT\nEDGE_WEIGHT_FORMAT: UPPER_ROW\nEDGE_WEIGHT_SECTION\n1 2 3\nEOF\n",
         MATRIX "UPPER_ROW\nEDGE_WEIGHT_SECTION\n1 2\nEOF\n",
         HEAD "CAPACITY: 5\nNODE_COORD_SECTION\n1 0 0\n2 1 1\n3 2 2\nEOF\n",                  // capacity without demands
     };
@@ -282,6 +285,32 @@ static void testParser(void) {
         TSPLIBDestroy(&in);
     }
     CHECK(TSPLIBRead("instances/does-not-exist.tsp") == NULL, "missing file");
+}
+
+static void testATSP(void) {
+    for (unsigned int seed = 1; seed <= 40; seed++) {
+        unsigned int n = 2 + seed % 10;
+        srand(seed);
+        Graph* g = GraphCreate(n, 1, 1);
+        // every fourth instance lacks some arcs (but keeps the cycle 0, 1, ..., n-1)
+        for (unsigned int i = 0; i < n; i++)
+            for (unsigned int j = 0; j < n; j++)
+                if (i != j && (seed % 4 || j == (i + 1) % n || rand() % 3)) GraphAddWeightedEdge(g, i, j, 1 + rand() % 100);
+        double optimum = solve("held-karp", g, "atsp"), ils = solve("ils", g, "atsp");
+        CHECK(near(ils, optimum), "atsp n=%u seed=%u: %f, optimum %f", n, seed, ils, optimum);
+        GraphDestroy(&g);
+    }
+
+    static const struct { const char* file; double optimum; } known[] = { {"br17.atsp", 39}, {"ftv33.atsp", 1286}, {"ry48p.atsp", 14422} };
+    for (size_t i = 0; i < 3; i++) {
+        TSPLIBInstance* inst = load(known[i].file);
+        if (!inst) continue;
+        CHECK(inst->isAsymmetric && GraphIsDigraph(inst->graph->g), "%s", known[i].file);
+        srand(1);
+        double cost = solve("ils", inst->graph->g, known[i].file);
+        CHECK(cost >= known[i].optimum && cost <= 1.02 * known[i].optimum, "%s: %f", known[i].file, cost);
+        TSPLIBDestroy(&inst);
+    }
 }
 
 // optimal CVRP cost by dynamic programming over customer subsets
@@ -316,22 +345,94 @@ static double bruteForceCVRP(const CVRPInstance* in) {
     return result;
 }
 
+// cheapest way to finish a route that is at `last`, free to leave at `time`, visiting exactly the customers in `rest`
+static double cheapestOnTime(const CVRPInstance* in, unsigned int last, double time, unsigned int rest) {
+    if (!rest) {
+        double back = GetEdgeWeight(in->g, last, 0);
+        return time + back <= in->due[0] ? back : DBL_MAX;
+    }
+    double best = DBL_MAX;
+    for (unsigned int c = 1; rest >> (c - 1); c++) {
+        if (!(rest >> (c - 1) & 1)) continue;
+        double d = GetEdgeWeight(in->g, last, c), start = fmax(in->ready[c], time + d);
+        if (start > in->due[c]) continue;
+        double tail = cheapestOnTime(in, c, start + in->service[c], rest & ~(1U << (c - 1)));
+        if (tail != DBL_MAX) best = fmin(best, d + tail);
+    }
+    return best;
+}
+
+static void testVRPTW(void) {
+    for (unsigned int seed = 1; seed <= 12; seed++) {
+        unsigned int n = 3 + seed % 6;
+        Graph* g = randomGraph(n, EUCLIDEAN_REAL, seed);
+        double far = 0.0;
+        for (unsigned int i = 1; i < n; i++) far = fmax(far, GetEdgeWeight(g, 0, i));
+        unsigned int demand[16];
+        double ready[16], due[16], service[16];
+        ready[0] = service[0] = 0.0; due[0] = 6.0 * far; demand[0] = 0;
+        for (unsigned int i = 1; i < n; i++) {
+            demand[i] = 1 + rand() % 10;
+            service[i] = 0.1 * far * (rand() % 3);
+            ready[i] = far * (rand() % 30) / 10.0;
+            due[i] = fmax(ready[i], GetEdgeWeight(g, 0, i)) + far * (rand() % 10) / 10.0;
+        }
+        CVRPInstance in = { .g = g, .demand = demand, .capacity = 25, .ready = ready, .due = due, .service = service };
+
+        // cheapest partition of the customers into routes
+        unsigned int sets = 1U << (n - 1);
+        double best[256];
+        best[0] = 0.0;
+        for (unsigned int set = 1; set < sets; set++) {
+            best[set] = DBL_MAX;
+            for (unsigned int sub = set; sub; sub = (sub - 1) & set) {
+                unsigned int total = 0;
+                for (unsigned int i = 1; i < n; i++) if (sub >> (i - 1) & 1) total += demand[i];
+                if (total > in.capacity || best[set ^ sub] == DBL_MAX) continue;
+                double route = cheapestOnTime(&in, 0, 0.0, sub);
+                if (route != DBL_MAX) best[set] = fmin(best[set], route + best[set ^ sub]);
+            }
+        }
+        CVRPSolution* savings = CVRP_ClarkeWright(&in);
+        CVRPSolution* rr = CVRP_RuinRecreate(&in, 20000, 0);
+        CHECK(CVRPSolutionInvariant(&in, savings) && savings->cost >= best[sets - 1] - 1e-6, "vrptw savings seed=%u", seed);
+        CHECK(CVRPSolutionInvariant(&in, rr) && near(rr->cost, best[sets - 1]), "vrptw seed=%u: %f, optimum %f", seed, rr ? rr->cost : -1, best[sets - 1]);
+        CVRPSolutionDestroy(&savings); CVRPSolutionDestroy(&rr);
+
+        due[1] = ready[1] = 0.0; // cannot be reached in time
+        CHECK(CVRP_ClarkeWright(&in) == NULL, "impossible time window accepted");
+        GraphDestroy(&g);
+    }
+
+    TSPLIBInstance* inst = SolomonRead("instances/C101.txt");
+    CHECK(inst != NULL && inst->dimension == 101 && inst->capacity == 200, "C101");
+    if (inst) {
+        CVRPInstance in = { inst->graph->g, inst->demand, inst->capacity, inst->depot, inst->ready, inst->due, inst->service };
+        srand(1);
+        CVRPSolution* s = CVRP_RuinRecreate(&in, 50000, 0);
+        CHECK(CVRPSolutionInvariant(&in, s) && s->cost > 828.93 && s->cost < 1.02 * 828.94, "C101: %f", s ? s->cost : -1);
+        CVRPSolutionDestroy(&s);
+        TSPLIBDestroy(&inst);
+    }
+    CHECK(SolomonRead("README.md") == NULL && SolomonRead("instances/gr17.tsp") == NULL, "not a Solomon file");
+}
+
 static void testCVRP(void) {
     for (unsigned int seed = 1; seed <= 10; seed++) {
         unsigned int n = 2 + seed % 9;
         Graph* g = randomGraph(n, EUCLIDEAN_REAL, seed);
         unsigned int demand[16];
         for (unsigned int i = 0; i < n; i++) demand[i] = 1 + rand() % 10;
-        CVRPInstance in = { g, demand, 10 + seed, 0 };
+        CVRPInstance in = { .g = g, .demand = demand, .capacity = 10 + seed };
         double optimum = bruteForceCVRP(&in);
         CVRPSolution* savings = CVRP_ClarkeWright(&in);
-        CVRPSolution* rr = CVRP_RuinRecreate(&in, 20000);
+        CVRPSolution* rr = CVRP_RuinRecreate(&in, 20000, 0);
         CHECK(CVRPSolutionInvariant(&in, savings) && savings->cost >= optimum - 1e-6, "savings seed=%u", seed);
         CHECK(CVRPSolutionInvariant(&in, rr) && near(rr->cost, optimum), "ruin & recreate seed=%u: %f, optimum %f", seed, rr ? rr->cost : -1, optimum);
         CVRPSolutionDestroy(&savings); CVRPSolutionDestroy(&rr);
 
         demand[n - 1] = in.capacity + 1; // cannot be served
-        CHECK(CVRP_ClarkeWright(&in) == NULL && CVRP_RuinRecreate(&in, 10) == NULL, "overweight customer accepted");
+        CHECK(CVRP_ClarkeWright(&in) == NULL && CVRP_RuinRecreate(&in, 10, 0) == NULL, "overweight customer accepted");
         GraphDestroy(&g);
     }
 
@@ -340,9 +441,9 @@ static void testCVRP(void) {
         TSPLIBInstance* inst = load(known[i].file);
         if (!inst) continue;
         CHECK(inst->demand && inst->capacity && inst->depot == 0, "%s", known[i].file);
-        CVRPInstance in = { inst->graph->g, inst->demand, inst->capacity, inst->depot };
+        CVRPInstance in = { .g = inst->graph->g, .demand = inst->demand, .capacity = inst->capacity, .depot = inst->depot };
         srand(1);
-        CVRPSolution* s = CVRP_RuinRecreate(&in, CVRP_ITERATIONS);
+        CVRPSolution* s = CVRP_RuinRecreate(&in, CVRP_ITERATIONS, 0);
         CHECK(CVRPSolutionInvariant(&in, s) && s->cost >= known[i].optimum && s->cost <= 1.02 * known[i].optimum, "%s: %f", known[i].file, s ? s->cost : -1);
         CVRPSolutionDestroy(&s);
         TSPLIBDestroy(&inst);
@@ -387,10 +488,24 @@ static void testCli(void) {
     }
     CHECK(rows == 3, "%u rows", rows);
 
+    // the same rows in the same order, however many processes compute them
+    const char* const serial = "-n 40 -a nn,grasp,ils,bnb-1tree -r 4 --csv | cut -d, -f1-7";
+    CHECK(runCli(serial, out, sizeof(out)) == 0 && runCli("-j 3 -n 40 -a nn,grasp,ils,bnb-1tree -r 4 --csv | cut -d, -f1-7", again, sizeof(again)) == 0 && !strcmp(out, again), "parallel:\n%s\n%s", out, again);
+    CHECK(strstr(out, ",ils,3,4,") != NULL, "%s", out);
+
+    double start = TimerNow();
+    CHECK(runCli("-n 50 -a grasp,ils --time 0.5 -j 2 --csv", out, sizeof(out)) == 0, "time limit");
+    double elapsed = TimerNow() - start;
+    CHECK(elapsed > 0.4 && elapsed < 5.0, "took %f s", elapsed);
+
+    CHECK(runCli("-f instances/br17.atsp -a all --csv", out, sizeof(out)) == 0 && strstr(out, "br17,17,held-karp,0,1,39.000000,0.000,") && strstr(out, "br17,17,ils,0,1,39.000000,0.000,"), "%s", out);
+    CHECK(runCli("-f instances/br17.atsp -a 2opt", out, sizeof(out)) == 1, "2-Opt on an ATSP");
+    CHECK(runCli("-f instances/C101.txt -o 828.94 --time 1", out, sizeof(out)) == 0 && strstr(out, "Best solution: 828.94 with 10 routes"), "%s", out);
+
     CHECK(runCli("-f instances/E-n22-k4.vrp -o 375", out, sizeof(out)) == 0 && strstr(out, "Best solution: 375.00 with 4 routes"), "%s", out);
     CHECK(runCli("--help", out, sizeof(out)) == 0 && runCli("--list", out, sizeof(out)) == 0, "help");
 
-    static const char* const bad[] = { "", "-n 2", "-n x", "-n 10 -f instances/gr17.tsp", "-n 10 -a nope", "-n 10 -r 0", "-n 10 -s -1", "-n 10 -o 0", "-n 10 extra", "-f nope.tsp", "-f README.md" };
+    static const char* const bad[] = { "", "-n 2", "-n x", "-n 10 -f instances/gr17.tsp", "-n 10 -a nope", "-n 10 -r 0", "-n 10 -s -1", "-n 10 -o 0", "-n 10 -j 0", "-n 10 --time 0", "-n 10 --time x", "-n 10 extra", "-f nope.tsp", "-f README.md" };
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
         int status = runCli(bad[i], out, sizeof(out));
         CHECK(status == 1 || status == 2, "'%s' exited with %d", bad[i], status);
@@ -400,7 +515,7 @@ static void testCli(void) {
 int main(int argc, char* argv[]) {
     static const struct { const char* name; void (*run)(void); } groups[] = {
         {"parser", testParser}, {"exact", testExact}, {"heuristics", testHeuristics}, {"robustness", testRobustness},
-        {"ils", testILS}, {"cvrp", testCVRP}, {"cli", testCli}
+        {"ils", testILS}, {"cvrp", testCVRP}, {"vrptw", testVRPTW}, {"atsp", testATSP}, {"cli", testCli}
     };
     for (size_t i = 0; argc == 2 && i < sizeof(groups) / sizeof(groups[0]); i++) {
         if (strcmp(groups[i].name, argv[1]) != 0) continue;
@@ -409,6 +524,6 @@ int main(int argc, char* argv[]) {
         fprintf(stderr, "%-11s %5d checks, %d failed\n", argv[1], checks, failures);
         return failures ? 1 : 0;
     }
-    fprintf(stderr, "usage: %s parser|exact|heuristics|robustness|ils|cvrp|cli\n", argv[0]);
+    fprintf(stderr, "usage: %s parser|exact|heuristics|robustness|ils|cvrp|vrptw|atsp|cli\n", argv[0]);
     return 2;
 }

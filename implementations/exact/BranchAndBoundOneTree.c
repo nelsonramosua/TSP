@@ -58,6 +58,9 @@ typedef struct {
     double* dist;
     unsigned int* near;
     unsigned char* inTree;
+    unsigned int* rest;         // cities not yet in the tree
+    unsigned int* live;         // n*n: live[v*n ..] = the liveCount[v] cities whose edge to v was not OUT when last listed
+    unsigned int* liveCount;
     unsigned int (*edges)[2];   // the n edges of the last 1-tree
     unsigned int* degree;
     double* direction;          // smoothed subgradient
@@ -119,6 +122,16 @@ static void addTreeEdge(Search* s, unsigned int count, unsigned int a, unsigned 
     if (s->state[(size_t)a * s->n + b] == IN) (*usedIn)++;
 }
 
+// Reduced-cost fixing at the first node rules out most edges for good, so it pays to list the others.
+// (Edges ruled out further down stay listed: their key is NO_EDGE.)
+static void listLiveEdges(Search* s) {
+    for (unsigned int v = 0; v < s->n; v++) {
+        s->liveCount[v] = 0;
+        for (unsigned int u = 0; u < s->n; u++)
+            if (s->state[(size_t)v * s->n + u] != OUT) s->live[(size_t)v * s->n + s->liveCount[v]++] = u;
+    }
+}
+
 // Minimum 1-tree under the multipliers pi that contains every IN edge and no OUT edge (Prim, O(N^2)).
 // Fills edges[] and degree[], and returns the Lagrangian bound. Returns DBL_MAX if there is none, i.e. the node has no tours.
 static double oneTree(Search* s, const double* pi) {
@@ -130,18 +143,22 @@ static double oneTree(Search* s, const double* pi) {
 
     unsigned int u = ROOT + 1; // any city but the root
     s->inTree[ROOT] = s->inTree[u] = 1;
-    for (unsigned int step = 2; step < n; step++) {
+    unsigned int left = 0;
+    for (unsigned int v = 0; v < n; v++) if (!s->inTree[v]) s->rest[left++] = v;
+    while (left > 0) {
         const double* row = s->key + (size_t)u * n;
-        unsigned int next = ROOT;
-        double nextDist = NO_EDGE / 2;
-        for (unsigned int v = 0; v < n; v++) {
-            if (s->inTree[v]) continue;
+        const unsigned int* live = s->live + (size_t)u * n;
+        for (unsigned int k = 0; k < s->liveCount[u]; k++) {
+            unsigned int v = live[k];
             double w = row[v] + pi[u] + pi[v];
-            if (w < s->dist[v]) { s->dist[v] = w; s->near[v] = u; }
-            if (s->dist[v] < nextDist) { nextDist = s->dist[v]; next = v; }
+            if (!s->inTree[v] && w < s->dist[v]) { s->dist[v] = w; s->near[v] = u; }
         }
-        if (next == ROOT) return DBL_MAX; // disconnected
-        u = next;
+        unsigned int next = left;
+        double nextDist = NO_EDGE / 2;
+        for (unsigned int k = 0; k < left; k++) if (s->dist[s->rest[k]] < nextDist) { nextDist = s->dist[s->rest[k]]; next = k; }
+        if (next == left) return DBL_MAX; // disconnected
+        u = s->rest[next];
+        s->rest[next] = s->rest[--left];
         s->inTree[u] = 1;
         cost += DIST_AT(s->D, n, s->near[u], u) + pi[s->near[u]] + pi[u];
         addTreeEdge(s, count++, s->near[u], u, &usedIn);
@@ -339,6 +356,7 @@ static void branch(Search* s, const double* parentPi, unsigned int iterations) {
     double* rise = pi + 2 * (size_t)n;
     size_t before = s->trailCount;
     if (!fixByReducedCost(s, pi, oneTree(s, pi), rise)) { free(pi); return; }
+    if (iterations == ROOT_ITERATIONS) listLiveEdges(s);
     if (s->trailCount > before) {
         if (!ascend(s, pi, pi + n, NODE_ITERATIONS)) { free(pi); return; }
         before = s->trailCount;
@@ -394,13 +412,16 @@ Tour* BranchAndBoundOneTree_FindTour(const Graph* g) {
     s.dist = malloc(n * sizeof(double));
     s.near = malloc(n * sizeof(unsigned int));
     s.inTree = malloc(n);
+    s.rest = malloc(n * sizeof(unsigned int));
+    s.live = malloc(nn * sizeof(unsigned int));
+    s.liveCount = malloc(n * sizeof(unsigned int));
     s.edges = malloc(n * sizeof(*s.edges));
     s.degree = malloc(n * sizeof(unsigned int));
     s.direction = malloc(n * sizeof(double));
     s.bestPath = malloc(n * sizeof(unsigned int));
 
     Tour* tour = NULL;
-    if (D && pi && s.key && s.state && s.degIn && s.degAvail && s.trail && s.dist && s.near && s.inTree && s.edges && s.degree && s.direction && s.bestPath) {
+    if (D && pi && s.key && s.state && s.degIn && s.degAvail && s.trail && s.dist && s.near && s.inTree && s.rest && s.live && s.liveCount && s.edges && s.degree && s.direction && s.bestPath) {
         double maxWeight = 0.0;
         for (unsigned int a = 0; a < n; a++)
             for (unsigned int b = 0; b < n; b++) {
@@ -423,6 +444,7 @@ Tour* BranchAndBoundOneTree_FindTour(const Graph* g) {
 
         int feasible = 1;
         for (unsigned int v = 0; v < n && feasible; v++) feasible = propagate(&s, v);
+        listLiveEdges(&s);
         if (feasible) branch(&s, pi, ROOT_ITERATIONS);
 
         if (s.outOfMemory) fprintf(stderr, "Error: Branch & Bound (1-tree) ran out of memory.\n"); // the incumbent is not proven optimal
@@ -435,6 +457,6 @@ Tour* BranchAndBoundOneTree_FindTour(const Graph* g) {
     }
 
     free(D); free(pi); free(s.key); free(s.state); free(s.degIn); free(s.degAvail); free(s.trail); free(s.dist);
-    free(s.near); free(s.inTree); free(s.edges); free(s.degree); free(s.direction); free(s.bestPath);
+    free(s.near); free(s.inTree); free(s.rest); free(s.live); free(s.liveCount); free(s.edges); free(s.degree); free(s.direction); free(s.bestPath);
     return tour;
 }

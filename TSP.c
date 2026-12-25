@@ -19,6 +19,7 @@
 #include <fcntl.h>
 #include <getopt.h>
 #include <math.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 typedef struct {
@@ -28,6 +29,8 @@ typedef struct {
     unsigned int randomN;
     unsigned int seed;
     unsigned int runs;
+    unsigned int jobs;
+    double seconds;         // time limit per run; 0 = none
     double optimal;         // -1 if unknown
     int csv;
     int force;
@@ -39,15 +42,45 @@ typedef struct {
     double best, sum, sumSquares, seconds;
 } Summary;
 
+// What to solve: a graph, and for a vehicle routing problem also the rest of it.
+typedef struct {
+    const char* name;
+    const Graph* g;
+    const CVRPInstance* cvrp;   // NULL for a TSP
+} Problem;
+
+// One row of the results: a TSP algorithm, or one of the two CVRP methods.
+typedef struct {
+    const char* id;
+    const char* name;
+    const Algorithm* algorithm; // NULL for a CVRP
+    int isExact;
+    int isStochastic;
+} Method;
+
+typedef struct {
+    const Method* method;
+    unsigned int run;
+} Task;
+
+typedef struct {
+    enum { SOLVED, NO_SOLUTION, WRONG_SOLUTION, CRASHED } status;
+    double cost, seconds;
+    unsigned int length;
+    unsigned int* sequence;     // the tour's n cities; for a CVRP, each route's customers followed by the depot
+} Result;
+
 static void usage(FILE* out) {
     fprintf(out,
         "Usage: TSP (--file FILE | --random N) [options]\n"
         "\n"
-        "  -f, --file FILE      TSPLIB instance (.tsp), or a CVRP one (.vrp)\n"
+        "  -f, --file FILE      TSPLIB instance (.tsp, .atsp, .vrp), or Solomon's (.txt)\n"
         "  -n, --random N       random Euclidean instance with N cities\n"
         "  -a, --algo LIST      comma-separated ids, or 'all' (default: nn,2opt,lk,grasp,ils)\n"
         "  -s, --seed S         RNG seed (default 1); run r uses seed S + r\n"
         "  -r, --runs R         runs of each stochastic algorithm (default 1)\n"
+        "      --time SECONDS   time limit per run of the stochastic algorithms: they use it all, restarting if need be\n"
+        "  -j, --jobs N         runs to do at the same time (default 1); times get longer if the CPU has fewer free cores\n"
         "  -o, --optimal COST   known optimum, for the gap; otherwise an exact algorithm's result is used\n"
         "      --csv            one line per run, for tools/plot_results.py\n"
         "  -t, --tour FILE      write the best tour found, in TSPLIB format\n"
@@ -55,7 +88,8 @@ static void usage(FILE* out) {
         "  -l, --list           list the algorithms\n"
         "  -h, --help           show this message\n"
         "\n"
-        "For a CVRP file, --algo is ignored: savings and ruin & recreate are run.\n");
+        "For an ATSP (.atsp), only held-karp, nn and ils apply. For a CVRP (.vrp, or .txt with time windows),\n"
+        "--algo is ignored: savings and ruin & recreate are run.\n");
 }
 
 static void listAlgorithms(void) {
@@ -125,11 +159,11 @@ static void printCsvRow(const char* instance, unsigned int n, const char* id, un
     printf(",%.6f\n", seconds);
 }
 
-static int writeTour(const char* path, const char* name, const Tour* t) {
+static int writeTour(const char* path, const char* name, const Result* t) {
     FILE* f = fopen(path, "w");
     if (!f) { fprintf(stderr, "Error: cannot write %s.\n", path); return 0; }
-    fprintf(f, "NAME : %s\nCOMMENT : cost %.2f\nTYPE : TOUR\nDIMENSION : %u\nTOUR_SECTION\n", name, t->cost, t->numVertices - 1);
-    for (unsigned int i = 0; i + 1 < t->numVertices; i++) fprintf(f, "%u\n", t->path[i] + 1);
+    fprintf(f, "NAME : %s\nCOMMENT : cost %.2f\nTYPE : TOUR\nDIMENSION : %u\nTOUR_SECTION\n", name, t->cost, t->length);
+    for (unsigned int i = 0; i < t->length; i++) fprintf(f, "%u\n", t->sequence[i] + 1);
     fprintf(f, "-1\nEOF\n");
     if (fclose(f) != 0) { fprintf(stderr, "Error: cannot write %s.\n", path); return 0; }
     return 1;
@@ -161,114 +195,260 @@ static int selectAlgorithms(const char* list, char* selected) {
     return count > 0;
 }
 
-static int solveTSP(const Options* o, const char* name, const Graph* g) {
-    unsigned int n = GraphGetNumVertices(g), count = 0;
-    char* selected = calloc(NUM_ALGORITHMS, 1);
-    Summary* summaries = calloc(NUM_ALGORITHMS, sizeof(Summary));
-    Tour* best = NULL;
-    double reference = o->optimal;
-    int ok = selected && summaries && selectAlgorithms(o->algorithms, selected);
+// one run of a TSP algorithm; with a time limit, stochastic ones without a use for it are restarted, and the best tour is kept
+static Tour* runAlgorithm(const Algorithm* a, const Graph* g, double limit) {
+    if (limit <= 0.0 || !a->isStochastic) return a->solve(g);
+    if (a->solveFor) return a->solveFor(g, limit);
 
-    for (unsigned int i = 0; ok && i < NUM_ALGORITHMS; i++) {
+    Tour* best = NULL;
+    double start = TimerNow(), before = start, now;
+    do {
+        Tour* t = a->solve(g);
+        if (t && (!best || t->cost < best->cost)) { Tour* previous = best; best = t; t = previous; }
+        TourDestroy(&t);
+        now = TimerNow();
+        double last = now - before;
+        before = now;
+        if (now - start + last > limit) break; // another one would not fit
+    } while (1);
+    return best;
+}
+
+static Result solveTask(const Problem* p, const Task* task, const Options* o) {
+    Result r = { .status = NO_SOLUTION };
+    const Method* m = task->method;
+    unsigned int n = GraphGetNumVertices(p->g);
+    srand(o->seed + task->run);
+    int out = silenceStdout();
+
+    if (m->algorithm) {
+        double t0 = TimerNow();
+        Tour* t = runAlgorithm(m->algorithm, p->g, o->seconds);
+        r.seconds = TimerNow() - t0;
+        r.sequence = malloc(n * sizeof(unsigned int));
+        if (t && r.sequence) {
+            r.status = tourIsCorrect(p->g, t) ? SOLVED : WRONG_SOLUTION;
+            r.cost = t->cost;
+            r.length = n;
+            if (r.status == SOLVED) memcpy(r.sequence, t->path, n * sizeof(unsigned int));
+        }
+        TourDestroy(&t);
+    } else {
+        double t0 = TimerNow();
+        CVRPSolution* s = m->isStochastic ? CVRP_RuinRecreate(p->cvrp, CVRP_ITERATIONS, o->seconds) : CVRP_ClarkeWright(p->cvrp);
+        r.seconds = TimerNow() - t0;
+        r.sequence = malloc(2 * (size_t)n * sizeof(unsigned int));
+        if (s && r.sequence) {
+            r.status = CVRPSolutionInvariant(p->cvrp, s) ? SOLVED : WRONG_SOLUTION;
+            r.cost = s->cost;
+            for (unsigned int k = 0; r.status == SOLVED && k < s->numRoutes; k++) {
+                for (unsigned int i = s->start[k]; i < s->start[k + 1]; i++) r.sequence[r.length++] = s->customers[i];
+                r.sequence[r.length++] = p->cvrp->depot;
+            }
+        }
+        CVRPSolutionDestroy(&s);
+    }
+    restoreStdout(out);
+    return r;
+}
+
+// ---- running tasks, one after the other or several at a time
+
+// Children hand their result over in an unnamed temporary file: unlike a pipe, it never makes them wait for us to read it.
+typedef struct {
+    pid_t pid;                  // 0 = free slot
+    unsigned int task;
+    FILE* channel;
+} Worker;
+
+static int startWorker(Worker* w, const Problem* p, const Task* tasks, unsigned int index, const Options* o) {
+    w->task = index;
+    w->channel = tmpfile();
+    if (!w->channel) return 0;
+    fflush(NULL); // or the child would inherit, and print again, what is still buffered
+    w->pid = fork();
+    if (w->pid < 0) { fclose(w->channel); w->pid = 0; return 0; }
+    if (w->pid == 0) {
+        Result r = solveTask(p, &tasks[index], o);
+        int ok = fwrite(&r, sizeof(r), 1, w->channel) == 1 && fwrite(r.sequence, sizeof(unsigned int), r.length, w->channel) == r.length;
+        ok = fflush(w->channel) == 0 && ok;
+        _exit(ok ? 0 : 1);
+    }
+    return 1;
+}
+
+static void finishWorker(Worker* w, int status, Result* r) {
+    *r = (Result){ .status = CRASHED };
+    rewind(w->channel); // the file position is shared with the child
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 0 && fread(r, sizeof(*r), 1, w->channel) == 1) {
+        r->sequence = malloc((r->length + 1) * sizeof(unsigned int));
+        if (!r->sequence || fread(r->sequence, sizeof(unsigned int), r->length, w->channel) != r->length) r->status = CRASHED;
+    } else r->status = CRASHED;
+    fclose(w->channel);
+    w->pid = 0;
+}
+
+typedef struct {
+    const Problem* problem;
+    const Options* options;
+    const Method* methods;
+    Summary* summaries;         // one per method
+    double reference;           // cost that gaps refer to; -1 while unknown
+    Result best;
+} Report;
+
+// Takes the results in task order, however they were computed. Returns 0 if one is wrong.
+static int report(Report* rep, const Task* task, Result* r) {
+    const Method* m = task->method;
+    const Options* o = rep->options;
+    unsigned int seed = o->seed + task->run;
+    int ok = 1;
+
+    if (r->status == NO_SOLUTION) fprintf(stderr, "%s found no solution.\n", m->id);
+    else if (r->status != SOLVED) {
+        fprintf(stderr, r->status == CRASHED ? "Error: %s crashed (seed %u).\n" : "Error: %s returned an invalid solution (seed %u).\n", m->id, seed);
+        ok = 0;
+    } else {
+        if (m->isExact && rep->reference < 0.0) rep->reference = r->cost;
+        record(&rep->summaries[m - rep->methods], r->cost, r->seconds);
+        if (o->csv) { printCsvRow(rep->problem->name, GraphGetNumVertices(rep->problem->g), m->id, task->run, seed, r->cost, rep->reference, r->seconds); fflush(stdout); }
+        if (!rep->best.sequence || r->cost < rep->best.cost) { Result previous = rep->best; rep->best = *r; *r = previous; }
+    }
+    free(r->sequence);
+    r->sequence = NULL;
+    return ok;
+}
+
+static int runTasks(Report* rep, const Task* tasks, unsigned int count) {
+    const Options* o = rep->options;
+    unsigned int jobs = o->jobs < count ? o->jobs : count;
+    int ok = 1;
+    if (jobs <= 1) {
+        for (unsigned int i = 0; ok && i < count; i++) {
+            Result r = solveTask(rep->problem, &tasks[i], o);
+            ok = report(rep, &tasks[i], &r);
+        }
+        return ok;
+    }
+
+    Worker* workers = calloc(jobs, sizeof(Worker));
+    Result* results = calloc(count, sizeof(Result));
+    char* done = calloc(count, 1);
+    unsigned int started = 0, running = 0, reported = 0;
+    if (!workers || !results || !done) { fprintf(stderr, "Error: out of memory.\n"); ok = 0; }
+    while (ok || running > 0) { // after an error, just wait for those still running
+        for (unsigned int k = 0; ok && k < jobs && started < count; k++) {
+            if (workers[k].pid) continue;
+            if (!startWorker(&workers[k], rep->problem, tasks, started, o)) { fprintf(stderr, "Error: cannot start another process.\n"); ok = 0; break; }
+            started++; running++;
+        }
+        if (running == 0) break;
+        int status;
+        pid_t pid = wait(&status);
+        if (pid < 0) { if (errno == EINTR) continue; ok = 0; break; }
+        for (unsigned int k = 0; k < jobs; k++) {
+            if (workers[k].pid != pid) continue;
+            unsigned int index = workers[k].task;
+            finishWorker(&workers[k], status, &results[index]);
+            done[index] = 1;
+            running--;
+        }
+        while (ok && reported < started && done[reported]) { ok = report(rep, &tasks[reported], &results[reported]); reported++; }
+    }
+    for (unsigned int i = reported; results && i < count; i++) free(results[i].sequence);
+    free(workers); free(results); free(done);
+    return ok;
+}
+
+// the methods to run on this problem, exact ones first; 0 if there are none
+static unsigned int chooseMethods(const Options* o, const Problem* p, Method* methods) {
+    if (p->cvrp) {
+        methods[0] = (Method){ .id = "savings", .name = "Clarke-Wright Savings" };
+        methods[1] = (Method){ .id = "ruin-recreate", .name = "Ruin & Recreate", .isStochastic = 1 };
+        return 2;
+    }
+    int asymmetric = GraphIsDigraph(p->g);
+    unsigned int n = GraphGetNumVertices(p->g), count = 0;
+    char* selected = calloc(NUM_ALGORITHMS, 1);
+    const char* list = o->algorithms ? o->algorithms : asymmetric ? "nn,ils" : "nn,2opt,lk,grasp,ils";
+    if (!selected || !selectAlgorithms(list, selected)) { free(selected); return 0; }
+
+    for (unsigned int i = 0; i < NUM_ALGORITHMS; i++) {
         const Algorithm* a = &ALGORITHMS[i];
         if (!selected[i]) continue;
+        if (asymmetric && !a->takesDigraphs) { fprintf(stderr, "Skipping %s: it needs a symmetric instance.\n", a->id); continue; }
         if (a->maxVertices && n > a->maxVertices && !o->force) {
             fprintf(stderr, "Skipping %s: %u cities is above its limit of %u (use --force to run it anyway).\n", a->id, n, a->maxVertices);
             continue;
         }
-        Summary* s = &summaries[count++];
-        s->name = a->name;
-
-        unsigned int runs = a->isStochastic ? o->runs : 1;
-        for (unsigned int r = 0; ok && r < runs; r++) {
-            srand(o->seed + r);
-            int out = silenceStdout();
-            double t0 = TimerNow();
-            Tour* t = a->solve(g);
-            double seconds = TimerNow() - t0;
-            restoreStdout(out);
-
-            if (!t) { fprintf(stderr, "%s found no tour.\n", a->id); continue; }
-            if (!tourIsCorrect(g, t)) {
-                fprintf(stderr, "Error: %s returned an invalid tour (seed %u).\n", a->id, o->seed + r);
-                TourDestroy(&t);
-                ok = 0;
-                break;
-            }
-            if (a->isExact && reference < 0.0) reference = t->cost;
-            record(s, t->cost, seconds);
-            if (o->csv) { printCsvRow(name, n, a->id, r, o->seed + r, t->cost, reference, seconds); fflush(stdout); }
-            if (!best || t->cost < best->cost) { Tour* previous = best; best = t; t = previous; }
-            TourDestroy(&t);
-        }
+        methods[count++] = (Method){ .id = a->id, .name = a->name, .algorithm = a, .isExact = a->isExact, .isStochastic = a->isStochastic };
     }
-
-    if (ok && !o->csv && count) printSummaries(summaries, count, reference);
-    if (ok && best && o->tourFile) ok = writeTour(o->tourFile, name, best);
-    TourDestroy(&best);
-    free(selected); free(summaries);
-    return ok;
+    free(selected);
+    if (!count) fprintf(stderr, "Error: none of the algorithms can run on this instance.\n");
+    return count;
 }
 
-static int solveCVRP(const Options* o, const TSPLIBInstance* inst) {
-    CVRPInstance in = { inst->graph->g, inst->demand, inst->capacity, inst->depot };
-    static const char* const names[2] = { "Clarke-Wright Savings", "Ruin & Recreate" };
-    static const char* const ids[2] = { "savings", "ruin-recreate" };
-    Summary summaries[2] = { { .name = names[0] }, { .name = names[1] } };
-    CVRPSolution* best = NULL;
-    int ok = 1;
-
-    for (int method = 0; method < 2 && ok; method++)
-        for (unsigned int r = 0; r < (method ? o->runs : 1) && ok; r++) {
-            srand(o->seed + r);
-            double t0 = TimerNow();
-            CVRPSolution* s = method ? CVRP_RuinRecreate(&in, CVRP_ITERATIONS) : CVRP_ClarkeWright(&in);
-            double seconds = TimerNow() - t0;
-            if (!CVRPSolutionInvariant(&in, s)) {
-                if (s) fprintf(stderr, "Error: %s returned an invalid solution.\n", ids[method]);
-                CVRPSolutionDestroy(&s);
-                ok = 0;
-                break;
-            }
-            record(&summaries[method], s->cost, seconds);
-            if (o->csv) printCsvRow(inst->name, inst->dimension, ids[method], r, o->seed + r, s->cost, o->optimal, seconds);
-            if (!best || s->cost < best->cost) { CVRPSolution* previous = best; best = s; s = previous; }
-            CVRPSolutionDestroy(&s);
-        }
-
-    if (ok && !o->csv) {
-        printSummaries(summaries, 2, o->optimal);
-        printf("\nBest solution: %.2f with %u routes (capacity %u, depot %u)\n", best->cost, best->numRoutes, in.capacity, in.depot + 1);
-        for (unsigned int r = 0; r < best->numRoutes; r++) {
-            unsigned int load = 0;
-            printf("  Route %u:", r + 1);
-            for (unsigned int i = best->start[r]; i < best->start[r + 1]; i++) { printf(" %u", best->customers[i] + 1); load += in.demand[best->customers[i]]; }
-            printf("  (load %u)\n", load);
-        }
+static void printRoutes(const CVRPInstance* in, const Result* best) {
+    unsigned int routes = 0, load = 0, first = 1;
+    for (unsigned int i = 0; i < best->length; i++) routes += best->sequence[i] == in->depot;
+    printf("\nBest solution: %.2f with %u routes (capacity %u, depot %u)\n", best->cost, routes, in->capacity, in->depot + 1);
+    routes = 0;
+    for (unsigned int i = 0; i < best->length; i++) {
+        unsigned int c = best->sequence[i];
+        if (first) printf("  Route %u:", ++routes);
+        first = c == in->depot;
+        if (first) { printf("  (load %u)\n", load); load = 0; }
+        else { printf(" %u", c + 1); load += in->demand[c]; }
     }
-    CVRPSolutionDestroy(&best);
+}
+
+static int solve(const Options* o, const Problem* p) {
+    Method* methods = calloc(NUM_ALGORITHMS + 2, sizeof(Method));
+    Summary* summaries = calloc(NUM_ALGORITHMS + 2, sizeof(Summary));
+    unsigned int count = methods && summaries ? chooseMethods(o, p, methods) : 0, numTasks = 0;
+    Task* tasks = calloc((size_t)(count + 1) * o->runs, sizeof(Task));
+    Report rep = { .problem = p, .options = o, .methods = methods, .summaries = summaries, .reference = o->optimal };
+    int ok = count > 0 && tasks;
+
+    for (unsigned int i = 0; ok && i < count; i++) {
+        summaries[i].name = methods[i].name;
+        for (unsigned int r = 0; r < (methods[i].isStochastic ? o->runs : 1); r++) tasks[numTasks++] = (Task){ &methods[i], r };
+    }
+    ok = ok && runTasks(&rep, tasks, numTasks);
+    if (ok && !o->csv) {
+        printSummaries(summaries, count, rep.reference);
+        if (p->cvrp && rep.best.sequence) printRoutes(p->cvrp, &rep.best);
+    }
+    if (ok && o->tourFile && p->cvrp) fprintf(stderr, "Warning: --tour is ignored for a CVRP.\n");
+    else if (ok && o->tourFile && rep.best.sequence) ok = writeTour(o->tourFile, p->name, &rep.best);
+
+    free(rep.best.sequence);
+    free(tasks); free(methods); free(summaries);
     return ok;
 }
 
 int main(int argc, char* argv[]) {
-    Options o = { .algorithms = "nn,2opt,lk,grasp,ils", .seed = 1, .runs = 1, .optimal = -1.0 };
-    enum { OPT_CSV = 256, OPT_FORCE };
+    Options o = { .seed = 1, .runs = 1, .jobs = 1, .optimal = -1.0 };
+    enum { OPT_CSV = 256, OPT_FORCE, OPT_TIME };
     static const struct option longOptions[] = {
         {"file", required_argument, NULL, 'f'}, {"random", required_argument, NULL, 'n'}, {"algo", required_argument, NULL, 'a'},
         {"seed", required_argument, NULL, 's'}, {"runs", required_argument, NULL, 'r'}, {"optimal", required_argument, NULL, 'o'},
+        {"jobs", required_argument, NULL, 'j'}, {"time", required_argument, NULL, OPT_TIME},
         {"csv", no_argument, NULL, OPT_CSV}, {"tour", required_argument, NULL, 't'}, {"force", no_argument, NULL, OPT_FORCE},
         {"list", no_argument, NULL, 'l'}, {"help", no_argument, NULL, 'h'}, {NULL, 0, NULL, 0}
     };
 
     int c, ok = 1;
     char* end;
-    while (ok && (c = getopt_long(argc, argv, "f:n:a:s:r:o:t:lh", longOptions, NULL)) != -1) {
+    while (ok && (c = getopt_long(argc, argv, "f:n:a:s:r:j:o:t:lh", longOptions, NULL)) != -1) {
         switch (c) {
             case 'f': o.file = optarg; break;
             case 'n': ok = parseUnsigned(optarg, 3, TSPLIB_MAX_DIMENSION, &o.randomN); break;
             case 'a': o.algorithms = optarg; break;
             case 's': ok = parseUnsigned(optarg, 0, INT_MAX, &o.seed); break;
             case 'r': ok = parseUnsigned(optarg, 1, 100000, &o.runs); break;
+            case 'j': ok = parseUnsigned(optarg, 1, 256, &o.jobs); break;
+            case OPT_TIME: o.seconds = strtod(optarg, &end); ok = end != optarg && !*end && o.seconds > 0.0 && o.seconds <= 1e6; break;
             case 'o': o.optimal = strtod(optarg, &end); ok = end != optarg && !*end && o.optimal > 0.0; break;
             case 't': o.tourFile = optarg; break;
             case OPT_CSV: o.csv = 1; break;
@@ -286,7 +466,8 @@ int main(int argc, char* argv[]) {
     NamedGraph* random = NULL;
     char name[64];
     if (o.file) {
-        inst = TSPLIBRead(o.file);
+        size_t length = strlen(o.file);
+        inst = length > 4 && !strcmp(o.file + length - 4, ".txt") ? SolomonRead(o.file) : TSPLIBRead(o.file);
         if (!inst) return 1;
         for (char* p = inst->name; *p; p++) if (*p == ',' || *p == '"') *p = '_'; // keep the CSV simple
         snprintf(name, sizeof(name), "%s", inst->name);
@@ -300,8 +481,11 @@ int main(int argc, char* argv[]) {
     if (o.csv) printf("instance,n,algorithm,run,seed,cost,gap_percent,seconds\n");
     else printf("%s: %u cities, seed %u\n\n", name, inst ? inst->dimension : o.randomN, o.seed);
 
-    if (inst && inst->demand && o.tourFile) fprintf(stderr, "Warning: --tour is ignored for a CVRP.\n");
-    ok = inst && inst->demand ? solveCVRP(&o, inst) : solveTSP(&o, name, inst ? inst->graph->g : random->g);
+    CVRPInstance cvrp = { 0 };
+    if (inst && inst->demand)
+        cvrp = (CVRPInstance){ inst->graph->g, inst->demand, inst->capacity, inst->depot, inst->ready, inst->due, inst->service };
+    Problem problem = { .name = name, .g = inst ? inst->graph->g : random->g, .cvrp = cvrp.g ? &cvrp : NULL };
+    ok = solve(&o, &problem);
 
     TSPLIBDestroy(&inst);
     NamedGraphDestroy(&random);

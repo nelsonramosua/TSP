@@ -19,7 +19,9 @@ typedef struct {
     int isExact;
     int isStochastic;           // uses rand(): worth running several times
     unsigned int maxVertices;   // too slow above this (0 = no limit)
+    int takesDigraphs;          // also solves the asymmetric TSP
     Tour* (*solve)(const Graph* g);
+    Tour* (*solveFor)(const Graph* g, double seconds); // one run that makes use of all the time given; NULL if it can only be restarted
 } Algorithm;
 
 extern const Algorithm ALGORITHMS[];

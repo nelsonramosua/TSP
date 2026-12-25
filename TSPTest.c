@@ -194,7 +194,7 @@ static void runTSPAlgorithms(NamedGraph* namedGraph, const char* graphName, doub
     executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
         .tspFun = ISPO_Adapter, .name = "ISPO", .maxVertices = 100, .extra = NULL });
 
-    // 8.9. Iterated Local Search (2-Opt + Or-Opt, kicked by double bridges)
+    // 8.9. Iterated Local Search (2-Opt + Or-Opt, kicked by segment exchanges)
     executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
         .tspFun = IteratedLocalSearch_Adapter, .name = "Iterated Local Search", .maxVertices = 0, .extra = NULL });
 

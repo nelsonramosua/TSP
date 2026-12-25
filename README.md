@@ -92,7 +92,7 @@ TSP/
 │   │   ├── AntColony.c
 │   │   ├── TabuSearch.c
 │   │   ├── GRASP.c
-│   │   ├── IteratedLocalSearch.c   # 2-Opt + Or-Opt descent, kicked by double bridges.
+│   │   ├── IteratedLocalSearch.c   # 2-Opt + Or-Opt descent, kicked by segment exchanges.
 │   │   └── ISPO.c              # Discrete PSO (mobile operators) + memetic 2-Opt local search.
 │   ├── vrp/                    # Capacitated Vehicle Routing (CVRP.c)
 │   └── mst/                    # Minimum Spanning Tree utilities (used by Christofides.c & LowerBound_MST.c).
@@ -198,7 +198,7 @@ The macro configurations for the metaheuristic algorithms can be tuned in header
 | **Genetic Algorithm (GA)** | Meta-heuristic | $O(N^2 \times \text{Generations} \times \text{Population})$ | Population-based search simulating evolution (selection, crossover, mutation). Depending on the # Generations, it can be very slow. For the current parameters, that's for around $N \ge 55$.|
 | **Tabu Search** | Meta-heuristic | $O(N^2 \times \text{Iterations}) = O(N^3 \times \text{TABU-MULTIPLIER})$ | Best-improvement 2-Opt search with a tabu list (recently-added edges are protected) plus an aspiration criterion; accepts worsening moves to escape local optima. |
 | **GRASP** | Meta-heuristic | $O(\text{Iterations} \times (N^2 + \text{2-Opt}))$ | Multi-start: each restart builds a randomized-greedy tour (restricted-candidate-list nearest neighbour) then improves it with 2-Opt; keeps the best. Reaches the optimum on several instances (e.g. Swiss42, Bays29). |
-| **Iterated Local Search** | Meta-heuristic | $O(N)$ per kick, $N \times \text{ILS-MULTIPLIER}$ kicks | Keeps one tour and repeats: local double-bridge kick, 2-Opt + Or-Opt descent around the kick only, roll back if worse. The best heuristic here (averages 0.4% over the optimum on A280, 0.3% on pcb442). |
+| **Iterated Local Search** | Meta-heuristic | $O(N)$ per kick, $N \times \text{ILS-MULTIPLIER}$ kicks | Keeps one tour and repeats: local segment-exchange kick, 2-Opt + Or-Opt descent around the kick only, roll back if worse. The best heuristic here (averages 0.4% over the optimum on A280, 0.3% on pcb442). |
 | **ISPO** | Meta-heuristic | $O(\text{Particles} \times \text{Iterations} \times N^2)$ | Discrete PSO whose velocity is a "mobile sequence" of move-a-city-*k*-steps operators (Wang, Mu & Zhu 2013), hybridised with a memetic 2-Opt descent on every particle. Near-optimal on the tested instances (e.g. optimal on Bays29/Oliver30/Swiss42, ~0.5% on kroA100). |
 | **Lower Bound MST**     | Utility         | $O(N^2)$                          | Provides a minimum cost estimate using a **Minimum Spanning Tree**. |
 | **Lower Bound Held-Karp Lagrangian Relaxation**     | Utility         | $O(N^2)$                          | Provides a minimum cost estimate using a **Held-Karp Lagrangian Relaxation**. |

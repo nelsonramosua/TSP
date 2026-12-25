@@ -1,4 +1,4 @@
-// CVRP.h - Capacitated Vehicle Routing Problem: several tours from one depot, each within a vehicle's capacity.
+// CVRP.h - Capacitated Vehicle Routing Problem: several tours from one depot, each within a vehicle's capacity and, optionally, the customers' time windows.
 //
 // Nelson Ramos, 124921.
 //
@@ -21,6 +21,13 @@ typedef struct _CVRPInstance {
     const unsigned int* demand;     // per vertex (the depot's is ignored)
     unsigned int capacity;
     unsigned int depot;
+
+    // Optional time windows (all NULL, or all set): service at v lasts service[v], and must start between ready[v] and due[v]; arriving early means waiting.
+    // Vehicles leave the depot at ready[depot] or later and are back by due[depot].
+    // Travel time equals distance, which must satisfy the triangle inequality.
+    const double* ready;
+    const double* due;
+    const double* service;
 } CVRPInstance;
 
 typedef struct _CVRPSolution {
@@ -34,11 +41,12 @@ typedef struct _CVRPSolution {
 CVRPSolution* CVRP_ClarkeWright(const CVRPInstance* in);
 
 // Improves a savings solution by ruin & recreate under simulated annealing. Uses rand().
-CVRPSolution* CVRP_RuinRecreate(const CVRPInstance* in, unsigned long iterations);
+// seconds > 0 replaces the number of iterations by a time limit.
+CVRPSolution* CVRP_RuinRecreate(const CVRPInstance* in, unsigned long iterations, double seconds);
 
 void CVRPSolutionDestroy(CVRPSolution** p);
 
-// 1 if every customer is visited exactly once, no route is over capacity, and cost matches the routes.
+// 1 if every customer is visited exactly once, no route is over capacity or late, and cost matches the routes.
 int CVRPSolutionInvariant(const CVRPInstance* in, const CVRPSolution* s);
 
 #endif // _CVRP_H_

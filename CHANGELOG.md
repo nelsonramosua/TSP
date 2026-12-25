@@ -12,7 +12,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 - **Command line tool** (`TSP.c`): runs any algorithm on a TSPLIB file or a random instance, with a fixed seed, repeated runs, mean / standard deviation / gap / time, CSV output and tour export. `tools/plot_results.py` plots quality against time.
 - **TSPLIB reader** (`implementations/graph/TSPLIB.c`): `EUC_2D`, `CEIL_2D`, `MAN_2D`, `MAX_2D`, `GEO`, `ATT` and `EXPLICIT` weights, plus CVRP files. Some instances are in `instances/`.
-- **Iterated Local Search** (`implementations/metaheuristics/IteratedLocalSearch.c`): 2-Opt + Or-Opt with a work queue, local double-bridge kicks and rollback. The best heuristic here: on average 0.4% over the optimum on A280, where GRASP is at 4.5%.
+- **Iterated Local Search** (`implementations/metaheuristics/IteratedLocalSearch.c`): 2-Opt + Or-Opt with a work queue, local segment-exchange kicks and rollback. The best heuristic here: on average 0.4% over the optimum on A280, where GRASP is at 4.5%.
 - **Branch & Bound on 1-trees** (`implementations/exact/BranchAndBoundOneTree.c`): Held-Karp bounds with subgradient ascent. Exact, and practical well beyond Held-Karp DP's 20 cities (the driver runs it up to 70).
 - **CVRP** (`implementations/vrp/CVRP.c`): Clarke-Wright savings and ruin & recreate.
 - **Web demo** (`docs/demo`, `web/tsp_wasm.c`): the C code compiled to WebAssembly (`make wasm`, `make demo`), built by the Pages workflow.
