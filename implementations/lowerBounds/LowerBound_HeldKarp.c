@@ -88,32 +88,16 @@ double LowerBound_HeldKarp(const Graph* g) {
     return bestDual == -DBL_MAX ? -1.0 : bestDual;
 }
 
-// calc 1-tree on adjusted weights w'(i,j) = original + pi[i] + pi[j].
-static int computeAdjustedOneTree(const double* D, unsigned int numVertices, const double* pi, unsigned int root, double* outCostOneTree, unsigned int* degrees) {
-    if (numVertices == 0) { *outCostOneTree = 0.0; return 1; }
-
-    // reset degrees
-    for (unsigned int i = 0; i < numVertices; i++) degrees[i] = 0;
-
-    if (numVertices == 1) { *outCostOneTree = 0.0; degrees[0] = 0; return 1; }
-
-    double* key = malloc(numVertices * sizeof(double));
-    int* inMst = malloc(numVertices * sizeof(int));
-    int* parent = malloc(numVertices * sizeof(int));
-
-    if (!key || !inMst || !parent) { free(key); free(inMst); free(parent); return 0; }
-
+// Prim's algorithm on adjusted weights, over every vertex but the root. Returns the tree's cost, and each vertex's parent (-1 for the first), or DBL_MAX if the graph is disconnected.
+// key and inMst are scratch.
+static double adjustedMST(const double* D, unsigned int numVertices, const double* pi, unsigned int root, double* key, int* inMst, int* parent) {
     for (unsigned int i = 0; i < numVertices; i++) { key[i] = DBL_MAX; inMst[i] = 0; parent[i] = -1; }
 
     // start vertex != root
-    unsigned int start = (root == 0) ? 1 : 0;
-    key[start] = 0.0;
+    key[(root == 0) ? 1 : 0] = 0.0;
+    double cost = 0.0;
 
-    unsigned int verticesToAdd = numVertices - 1;
-    double mstCostAdjusted = 0.0;
-
-    // Prim MST excluding root
-    for (unsigned int step = 0; step < verticesToAdd; step++) {
+    for (unsigned int step = 0; step < numVertices - 1; step++) {
         double best = DBL_MAX;
         int u = -1;
 
@@ -122,11 +106,11 @@ static int computeAdjustedOneTree(const double* D, unsigned int numVertices, con
             if (!inMst[v] && key[v] < best) { best = key[v]; u = (int)v; }
         }
 
-        if (u == -1) { free(key); free(inMst); free(parent); *outCostOneTree = DBL_MAX; return 0; }
+        if (u == -1) return DBL_MAX;
 
         inMst[u] = 1;
 
-        if (parent[u] != -1) mstCostAdjusted += key[u];
+        if (parent[u] != -1) cost += key[u];
 
         for (unsigned int v = 0; v < numVertices; v++) {
             if (v == root) continue;
@@ -139,19 +123,12 @@ static int computeAdjustedOneTree(const double* D, unsigned int numVertices, con
             if (wAdj < key[v]) { key[v] = wAdj; parent[v] = u; }
         }
     }
+    return cost;
+}
 
-    // build degrees from MST
-    unsigned int* localDegrees = calloc(numVertices, sizeof(unsigned int));
-    if (!localDegrees) { free(key); free(inMst); free(parent); return 0; }
-
-    for (unsigned int v = 0; v < numVertices; v++) {
-        if (v == root) continue;
-        if (parent[v] != -1) { localDegrees[v] += 1; localDegrees[parent[v]] += 1; }
-    }
-
-    // find two smallest edges incident to root
+// Finds the two cheapest edges from the root on adjusted weights. Returns the cost of both, and where they go, or DBL_MAX if there are not two.
+static double cheapestRootEdges(const double* D, unsigned int numVertices, const double* pi, unsigned int root, unsigned int ends[2]) {
     double best1 = DBL_MAX, best2 = DBL_MAX;
-    int best1v = -1, best2v = -1;
 
     for (unsigned int v = 0; v < numVertices; v++) {
         if (v == root) continue;
@@ -162,29 +139,38 @@ static int computeAdjustedOneTree(const double* D, unsigned int numVertices, con
         double wAdj = w + pi[root] + pi[v];
 
         if (wAdj < best1) {
-            best2 = best1; best2v = best1v;
-            best1 = wAdj; best1v = (int)v;
+            best2 = best1; ends[1] = ends[0];
+            best1 = wAdj; ends[0] = v;
         }
-        else if (wAdj < best2) { best2 = wAdj; best2v = (int)v; }
+        else if (wAdj < best2) { best2 = wAdj; ends[1] = v; }
+    }
+    return best2 == DBL_MAX ? DBL_MAX : best1 + best2;
+}
+
+// calc 1-tree on adjusted weights w'(i,j) = original + pi[i] + pi[j]: a spanning tree without the root, plus the root's two cheapest edges.
+// Needs at least 2 vertices. Returns 0 if there is none, or on failure.
+static int computeAdjustedOneTree(const double* D, unsigned int numVertices, const double* pi, unsigned int root, double* outCostOneTree, unsigned int* degrees) {
+    double* key = malloc(numVertices * sizeof(double));
+    int* inMst = malloc(numVertices * sizeof(int));
+    int* parent = malloc(numVertices * sizeof(int));
+    int found = 0;
+
+    if (key && inMst && parent) {
+        unsigned int ends[2] = {0, 0};
+        double tree = adjustedMST(D, numVertices, pi, root, key, inMst, parent);
+        double rootEdges = cheapestRootEdges(D, numVertices, pi, root, ends);
+        found = tree != DBL_MAX && rootEdges != DBL_MAX;
+
+        if (found) {
+            *outCostOneTree = tree + rootEdges;
+            for (unsigned int v = 0; v < numVertices; v++) degrees[v] = 0;
+            for (unsigned int v = 0; v < numVertices; v++) if (parent[v] != -1) { degrees[v]++; degrees[parent[v]]++; }
+            degrees[root] += 2;
+            degrees[ends[0]]++;
+            degrees[ends[1]]++;
+        }
     }
 
-    if (best1 == DBL_MAX || best2 == DBL_MAX) {
-        free(key); free(inMst); free(parent); free(localDegrees);
-        *outCostOneTree = DBL_MAX;
-        return 0;
-    }
-
-    double costOneTreeAdjusted = mstCostAdjusted + best1 + best2;
-
-    // final degrees
-    for (unsigned int i = 0; i < numVertices; i++) degrees[i] = localDegrees[i];
-
-    degrees[root] += 2;
-    degrees[best1v] += 1;
-    degrees[best2v] += 1;
-
-    free(key); free(inMst); free(parent); free(localDegrees);
-
-    *outCostOneTree = costOneTreeAdjusted;
-    return 1;
+    free(key); free(inMst); free(parent);
+    return found;
 }

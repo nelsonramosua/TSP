@@ -39,6 +39,12 @@ typedef struct {
 static HeldKarpTable* initializeTable(const Graph* g);
 // Frees memory allocd for HeldKarpTable ADT.
 static void destroyTable(HeldKarpTable* table);
+// Fills the table, from the smallest subsets to the one with every vertex.
+static void fillTable(HeldKarpTable* hkt);
+// Best way to close the tour: returns the last vertex before going back to v_0 (UINT_MAX if there is no tour), and the tour's cost.
+static unsigned int findBestEnd(const HeldKarpTable* hkt, double* cost);
+// Writes the optimal tour that ends at 'end', following the parent pointers backwards. Returns 0 if they are broken.
+static int reconstructPath(const HeldKarpTable* hkt, unsigned int end, unsigned int* path);
 
 // helper to count set bits in mask. I think gcc has one builtin function for this.
 // static inline unsigned int popCount(unsigned int n);
@@ -58,8 +64,23 @@ Tour* HeldKarp_FindTour(const Graph* g) {
     HeldKarpTable* hkt = initializeTable(g);
     if (!hkt) return NULL;
 
-    // mask for set of all verts.
-    unsigned int allVertsMask = (1U << numVertices) - 1;
+    fillTable(hkt);
+
+    double cost;
+    unsigned int end = findBestEnd(hkt, &cost);
+
+    Tour* bestTour = end == UINT_MAX ? NULL : TourCreate(numVertices); // no path if the graph is disconnected
+    if (bestTour) {
+        bestTour->cost = cost;
+        if (!reconstructPath(hkt, end, bestTour->path)) TourDestroy(&bestTour);
+    }
+
+    destroyTable(hkt);
+    return bestTour;
+}
+
+static void fillTable(HeldKarpTable* hkt) {
+    unsigned int numVertices = hkt->numVertices;
 
     // mask for starting vert {0}
     unsigned int maskZero = 1U << 0;
@@ -111,55 +132,45 @@ Tour* HeldKarp_FindTour(const Graph* g) {
             }
         }
     }
+}
 
-    double finalMinCost = DBL_MAX;
-    unsigned int finalEndVert = UINT_MAX;
+static unsigned int findBestEnd(const HeldKarpTable* hkt, double* cost) {
+    unsigned int allVertsMask = hkt->numStates - 1;
+    unsigned int end = UINT_MAX;
+    *cost = DBL_MAX;
 
     // check final edge from v_j back to v_0
-    for (unsigned int j = 1; j < numVertices; j++) {
+    for (unsigned int j = 1; j < hkt->numVertices; j++) {
         double pathCost = hkt->dp[allVertsMask][j];
-        if (pathCost == DBL_MAX) continue;
-
         double edgeToZero = hkt->dists[j][0];
-        if (edgeToZero == DBL_MAX) continue;
+        if (pathCost == DBL_MAX || edgeToZero == DBL_MAX) continue;
 
-        double totalCost = pathCost + edgeToZero;
-
-        if (totalCost < finalMinCost) {
-            finalMinCost = totalCost;
-            finalEndVert = j; // vert right before v_0 in optimal cycle
+        if (pathCost + edgeToZero < *cost) {
+            *cost = pathCost + edgeToZero;
+            end = j;
         }
     }
+    return end;
+}
 
-    Tour* bestTour = TourCreate(numVertices);
-    if (!bestTour) { destroyTable(hkt); return NULL; }
-    bestTour->cost = finalMinCost;
-
-    if (finalMinCost == DBL_MAX) { TourDestroy(&bestTour); destroyTable(hkt); return NULL; } // path not found (discon graph, should not happen)
-
-    // reconstruct path backwards w/ parent pointers
-    unsigned int* pathIndices = bestTour->path; // path[0] to path[numVertices]
-
-    unsigned int currentVert = finalEndVert;
-    unsigned int currentMask = allVertsMask;
+static int reconstructPath(const HeldKarpTable* hkt, unsigned int end, unsigned int* path) {
+    unsigned int currentVert = end;
+    unsigned int currentMask = hkt->numStates - 1;
 
     // fill path arr backwards, from 2nd-to-last vert (path[numVertices-1]) down to path[1].
-    for (unsigned int i = numVertices - 1; i > 0; i--) {
-        if (currentVert == UINT_MAX) { TourDestroy(&bestTour); destroyTable(hkt); return NULL; }
+    for (unsigned int i = hkt->numVertices - 1; i > 0; i--) {
+        if (currentVert == UINT_MAX) return 0;
 
-        pathIndices[i] = currentVert;
+        path[i] = currentVert;
 
         unsigned int prevVert = hkt->parent[currentMask][currentVert];
         currentMask &= ~(1U << currentVert); // remove currentVert from mask
         currentVert = prevVert;
     }
-    pathIndices[0] = 0; // start
-    pathIndices[numVertices] = 0; // end (loop)
-
-    destroyTable(hkt);
-    return bestTour;
+    path[0] = 0; // start
+    path[hkt->numVertices] = 0; // end (loop)
+    return 1;
 }
-
 
 static HeldKarpTable* initializeTable(const Graph* g) {
     if (!g) return NULL;
