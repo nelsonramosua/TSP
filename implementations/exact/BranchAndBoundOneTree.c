@@ -240,31 +240,130 @@ static int ascend(Search* s, double* pi, double* trial, unsigned int iterations)
     return 1;
 }
 
+// Fixes edges that no better tour can treat otherwise, judging by the 1-tree in edges[] and its multipliers pi (O(N^2)):
+//   - an edge outside the tree forces out the most expensive edge on the tree path between its ends; if that alone lifts the bound over the incumbent, it goes OUT;
+//   - a tree edge whose cheapest replacement lifts it as much goes IN.
+// Also leaves in rise[i] how much the bound rises without the tree edge edges[i]. Returns 0 on contradiction.
+static int fixByReducedCost(Search* s, const double* pi, double bound, double* rise) {
+    unsigned int n = s->n;
+    for (unsigned int i = 0; i < n; i++) rise[i] = NO_EDGE;
+
+    // adjacency of the spanning tree (all but the root's two edges, which are the last two)
+    unsigned int treeEdges = n - 2;
+    unsigned int* start = calloc(n + 2, sizeof(unsigned int));
+    unsigned int (*adj)[2] = malloc(2 * (size_t)n * sizeof(unsigned int[2]));  // neighbour, edge
+    unsigned int* stack = malloc(n * sizeof(unsigned int));
+    unsigned int* worst = malloc(n * sizeof(unsigned int));             // most expensive tree edge on the path from the source
+    unsigned int* parent = malloc(n * sizeof(unsigned int));
+    unsigned char* kind = malloc((size_t)n * n);                        // edges to fix; fixing them only at the end keeps edges[] and the keys consistent
+    int ok = start && adj && stack && worst && parent && kind;
+    if (!ok) { s->outOfMemory = 1; goto done; }
+    memset(kind, FREE, (size_t)n * n);
+
+    for (unsigned int i = 0; i < treeEdges; i++) { start[s->edges[i][0] + 2]++; start[s->edges[i][1] + 2]++; }
+    for (unsigned int v = 2; v < n + 2; v++) start[v] += start[v - 1];
+    for (unsigned int i = 0; i < treeEdges; i++)
+        for (int side = 0; side < 2; side++) {
+            unsigned int at = start[s->edges[i][side] + 1]++;
+            adj[at][0] = s->edges[i][1 - side];
+            adj[at][1] = i;
+        }
+
+#define REDUCED(a, b) (DIST_AT(s->D, n, a, b) + pi[a] + pi[b])
+#define TREE_COST(i) REDUCED(s->edges[i][0], s->edges[i][1])
+    for (unsigned int source = 0; source < n; source++) {
+        if (source == ROOT) continue;
+        unsigned int top = 0;
+        stack[top++] = source; parent[source] = source; worst[source] = n;
+        while (top > 0) {
+            unsigned int v = stack[--top];
+            for (unsigned int k = start[v]; k < start[v + 1]; k++) {
+                unsigned int u = adj[k][0], e = adj[k][1];
+                if (u == parent[v]) continue;
+                parent[u] = v;
+                // edges forced IN cannot leave the tree
+                int isIn = s->state[(size_t)v * n + u] == IN;
+                worst[u] = isIn ? worst[v] : (worst[v] == n || TREE_COST(e) > TREE_COST(worst[v])) ? e : worst[v];
+                stack[top++] = u;
+                if (parent[u] == source || u < source || s->state[(size_t)source * n + u] != FREE) continue;
+                if (worst[u] == n) { kind[(size_t)source * n + u] = OUT; continue; } // closes a cycle of IN edges
+                if (prunes(s, bound + REDUCED(source, u) - TREE_COST(worst[u]))) kind[(size_t)source * n + u] = OUT;
+            }
+        }
+        // replacement of each tree edge: the cheapest non-tree edge across the cut it leaves. For a path edge that is found by walking the path.
+        for (unsigned int u = source + 1; u < n; u++) {
+            if (u == ROOT || parent[u] == source || s->state[(size_t)source * n + u] != FREE) continue;
+            double w = REDUCED(source, u);
+            for (unsigned int v = u; v != source; v = parent[v])
+                for (unsigned int k = start[v]; k < start[v + 1]; k++)
+                    if (adj[k][0] == parent[v]) { double r = w - TREE_COST(adj[k][1]); if (r < rise[adj[k][1]]) rise[adj[k][1]] = r; break; }
+        }
+    }
+
+    // the root's edges: compare with its second cheapest (to go OUT) and third cheapest (to go IN)
+    unsigned int r1 = s->edges[n - 2][1], r2 = s->edges[n - 1][1];
+    unsigned int leaves = s->state[(size_t)ROOT * n + r2] == IN ? r1 : r2;
+    double third = NO_EDGE;
+    for (unsigned int v = 0; v < n; v++) {
+        if (v == ROOT || v == r1 || v == r2 || s->state[(size_t)ROOT * n + v] != FREE) continue;
+        double w = REDUCED(ROOT, v);
+        if (w < third) third = w;
+        if (prunes(s, bound + w - REDUCED(ROOT, leaves))) kind[(size_t)ROOT * n + v] = OUT;
+    }
+    rise[n - 2] = third - REDUCED(ROOT, r1);
+    rise[n - 1] = third - REDUCED(ROOT, r2);
+#undef TREE_COST
+#undef REDUCED
+
+    for (unsigned int i = 0; i < n; i++) {
+        unsigned int a = s->edges[i][0], b = s->edges[i][1];
+        if (s->state[(size_t)a * n + b] == FREE && prunes(s, bound + rise[i])) kind[(size_t)a * n + b] = IN;
+    }
+    for (unsigned int a = 0; a < n && ok; a++)
+        for (unsigned int b = 0; b < n && ok; b++)
+            if (kind[(size_t)a * n + b] != FREE) ok = setEdge(s, a, b, kind[(size_t)a * n + b]);
+done:
+    free(start); free(adj); free(stack); free(worst); free(parent); free(kind);
+    return ok;
+}
+
 static void branch(Search* s, const double* parentPi, unsigned int iterations) {
     unsigned int n = s->n;
-    double* pi = malloc(2 * (size_t)n * sizeof(double));
+    double* pi = malloc(3 * (size_t)n * sizeof(double)); // multipliers, scratch, rises
     if (!pi) { s->outOfMemory = 1; return; }
     memcpy(pi, parentPi, n * sizeof(double));
 
     if (!ascend(s, pi, pi + n, iterations)) { free(pi); return; }
 
-    // branch at the city of degree > 2 with the fewest options left
-    unsigned int city = n;
-    for (unsigned int v = 0; v < n; v++)
-        if (s->degree[v] > 2 && (city == n || s->degIn[v] > s->degIn[city] ||
-            (s->degIn[v] == s->degIn[city] && s->degAvail[v] < s->degAvail[city]))) city = v;
+    // fix what can be fixed; if that changed anything, the bound may improve too
+    double* rise = pi + 2 * (size_t)n;
+    size_t before = s->trailCount;
+    if (!fixByReducedCost(s, pi, oneTree(s, pi), rise)) { free(pi); return; }
+    if (s->trailCount > before) {
+        if (!ascend(s, pi, pi + n, NODE_ITERATIONS)) { free(pi); return; }
+        before = s->trailCount;
+        if (!fixByReducedCost(s, pi, oneTree(s, pi), rise)) { free(pi); return; }
+        if (s->trailCount > before && !ascend(s, pi, pi + n, NODE_ITERATIONS)) { free(pi); return; }
+        // edges[] may have changed: rises are now only a guide, which is all that branching needs
+    }
 
-    // its two cheapest free tree edges (they exist: at most one of its 3+ tree edges can be IN, else propagation would have removed the rest)
-    unsigned int e1 = n, e2 = n;
-    double w1 = DBL_MAX, w2 = DBL_MAX;
-    for (unsigned int i = 0; i < n; i++) {
-        unsigned int a = s->edges[i][0], b = s->edges[i][1];
-        if (a != city && b != city) continue;
-        unsigned int other = a == city ? b : a;
-        if (s->state[(size_t)city * n + other] != FREE) continue;
-        double w = DIST_AT(s->D, n, city, other) + pi[other];
-        if (w < w1) { w2 = w1; e2 = e1; w1 = w; e1 = other; }
-        else if (w < w2) { w2 = w; e2 = other; }
+    // branch at the city of degree > 2 whose two best free tree edges raise the bound most when removed
+    unsigned int city = n, e1 = n, e2 = n;
+    double bestScore = -1.0;
+    for (unsigned int v = 0; v < n; v++) {
+        if (s->degree[v] <= 2) continue;
+        unsigned int a1 = n, a2 = n;
+        double r1 = -DBL_MAX, r2 = -DBL_MAX;
+        for (unsigned int i = 0; i < n; i++) {
+            unsigned int a = s->edges[i][0], b = s->edges[i][1];
+            if ((a != v && b != v) || s->state[(size_t)a * n + b] != FREE) continue;
+            unsigned int other = a == v ? b : a;
+            if (rise[i] > r1) { r2 = r1; a2 = a1; r1 = rise[i]; a1 = other; }
+            else if (rise[i] > r2) { r2 = rise[i]; a2 = other; }
+        }
+        // (two exist: at most one of its 3+ tree edges can be IN, else propagation would have removed the rest)
+        double score = fmin(r1, NO_EDGE) + fmin(r2, NO_EDGE);
+        if (city == n || score > bestScore) { bestScore = score; city = v; e1 = a1; e2 = a2; }
     }
 
     size_t mark = s->trailCount;

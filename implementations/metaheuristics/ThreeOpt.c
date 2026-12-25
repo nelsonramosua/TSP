@@ -19,6 +19,7 @@
 // https://tsp-basics.blogspot.com/2017/03/3-opt.html
 
 #include "../../TravelingSalesmanProblem.h"
+#include "../../headers/DistanceMatrix.h"
 #include "../../headers/Metaheuristics.h"
 
 #include <stdio.h>
@@ -36,7 +37,8 @@ Tour* ThreeOpt_ImproveTour(const Graph* g, Tour* initialTour) {
     unsigned int* path = initialTour->path; // cyclic: path[numVertices] == path[0]
 
     unsigned int* temp = malloc((numVertices + 1) * sizeof(unsigned int));
-    if (!temp) return initialTour;
+    double* W = DistanceMatrixBuild(g);
+    if (!temp || !W) { free(temp); free(W); return initialTour; }
 
     printf("  Starting 3-Opt. Initial Cost: %.2f\n", initialTour->cost);
 
@@ -52,21 +54,21 @@ Tour* ThreeOpt_ImproveTour(const Graph* g, Tour* initialTour) {
                     unsigned int C = path[j - 1], D = path[j];
                     unsigned int E = path[k - 1], F = path[k % numVertices];
 
-                    double dAB = GetEdgeWeight(g, A, B);
-                    double dCD = GetEdgeWeight(g, C, D);
-                    double dEF = GetEdgeWeight(g, E, F);
+                    double dAB = DIST_AT(W, numVertices, A, B);
+                    double dCD = DIST_AT(W, numVertices, C, D);
+                    double dEF = DIST_AT(W, numVertices, E, F);
                     if (dAB == DBL_MAX || dCD == DBL_MAX || dEF == DBL_MAX) continue;
                     double removed = dAB + dCD + dEF;
 
                     // the 7 non-identity reconnections; delta = new boundary edges - removed
                     double cand[9];
-                    cand[2] = GetEdgeWeight(g, A, C) + GetEdgeWeight(g, B, D) + dEF;                          // rev seg1
-                    cand[3] = dAB + GetEdgeWeight(g, C, E) + GetEdgeWeight(g, D, F);                          // rev seg2
-                    cand[4] = GetEdgeWeight(g, A, C) + GetEdgeWeight(g, B, E) + GetEdgeWeight(g, D, F);       // rev seg1 & seg2
-                    cand[5] = GetEdgeWeight(g, A, D) + GetEdgeWeight(g, E, B) + GetEdgeWeight(g, C, F);       // swap segments
-                    cand[6] = GetEdgeWeight(g, A, E) + GetEdgeWeight(g, D, B) + GetEdgeWeight(g, C, F);       // rev seg2, then seg1
-                    cand[7] = GetEdgeWeight(g, A, D) + GetEdgeWeight(g, E, C) + GetEdgeWeight(g, B, F);       // seg2, then rev seg1
-                    cand[8] = GetEdgeWeight(g, A, E) + GetEdgeWeight(g, D, C) + GetEdgeWeight(g, B, F);       // rev seg2, rev seg1
+                    cand[2] = DIST_AT(W, numVertices, A, C) + DIST_AT(W, numVertices, B, D) + dEF;                          // rev seg1
+                    cand[3] = dAB + DIST_AT(W, numVertices, C, E) + DIST_AT(W, numVertices, D, F);                          // rev seg2
+                    cand[4] = DIST_AT(W, numVertices, A, C) + DIST_AT(W, numVertices, B, E) + DIST_AT(W, numVertices, D, F);       // rev seg1 & seg2
+                    cand[5] = DIST_AT(W, numVertices, A, D) + DIST_AT(W, numVertices, E, B) + DIST_AT(W, numVertices, C, F);       // swap segments
+                    cand[6] = DIST_AT(W, numVertices, A, E) + DIST_AT(W, numVertices, D, B) + DIST_AT(W, numVertices, C, F);       // rev seg2, then seg1
+                    cand[7] = DIST_AT(W, numVertices, A, D) + DIST_AT(W, numVertices, E, C) + DIST_AT(W, numVertices, B, F);       // seg2, then rev seg1
+                    cand[8] = DIST_AT(W, numVertices, A, E) + DIST_AT(W, numVertices, D, C) + DIST_AT(W, numVertices, B, F);       // rev seg2, rev seg1
 
                     int bestCase = 0;
                     double bestDelta = -LS_EPS; // only strict improvements
@@ -90,7 +92,7 @@ Tour* ThreeOpt_ImproveTour(const Graph* g, Tour* initialTour) {
 
     printf("  Final Cost after 3-Opt: %.2f\n", initialTour->cost);
 
-    free(temp);
+    free(temp); free(W);
     return initialTour;
 }
 

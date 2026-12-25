@@ -293,20 +293,20 @@ static double bruteForceCVRP(const CVRPInstance* in) {
     double* best = malloc(sets * sizeof(double));
     best[0] = 0.0;
     for (size_t set = 1; set < sets; set++) {
-        unsigned int load = 0;
+        unsigned int total = 0;
         route[set] = DBL_MAX;
         for (unsigned int last = 0; last < m; last++) {
             double* p = &path[set * m + last];
             *p = DBL_MAX;
             if (!(set >> last & 1)) continue;
-            load += in->demand[last + 1];
+            total += in->demand[last + 1];
             size_t rest = set & ~((size_t)1 << last);
             if (!rest) *p = GetEdgeWeight(in->g, 0, last + 1);
             for (unsigned int k = 0; k < m; k++)
                 if (rest >> k & 1) *p = fmin(*p, path[rest * m + k] + GetEdgeWeight(in->g, k + 1, last + 1));
             route[set] = fmin(route[set], *p + GetEdgeWeight(in->g, last + 1, 0));
         }
-        if (load > in->capacity) route[set] = DBL_MAX;
+        if (total > in->capacity) route[set] = DBL_MAX;
         best[set] = DBL_MAX;
         for (size_t sub = set; sub; sub = (sub - 1) & set)
             if (route[sub] != DBL_MAX && best[set ^ sub] != DBL_MAX) best[set] = fmin(best[set], route[sub] + best[set ^ sub]);

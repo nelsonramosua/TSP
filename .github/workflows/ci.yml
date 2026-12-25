@@ -116,7 +116,7 @@ jobs:
   # ──────────────────────────────────────────────
   static-analysis:
     name: Static Analysis (cppcheck)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # pinned: every cppcheck version has its own set of style checks
 
     steps:
     - name: Checkout code
@@ -125,17 +125,21 @@ jobs:
     - name: Install cppcheck
       run: sudo apt-get update && sudo apt-get install -y cppcheck
 
+    # Graph.c and SortedList.c are the AED professors' ADTs, kept as they are
     - name: Run cppcheck
       run: |
+        set -o pipefail # keep cppcheck's exit status, not tee's
         cppcheck \
           --enable=warning,style,performance,portability \
           --suppress=missingIncludeSystem \
           --suppress=unusedFunction \
+          --suppress='*:implementations/graph/Graph.c' \
+          --suppress='*:implementations/graph/SortedList.c' \
           --error-exitcode=1 \
           --inline-suppr \
           -I headers \
           implementations/ \
-          GraphFactory.c Tour.c TSPTest.c \
+          GraphFactory.c Tour.c TSPTest.c AlgorithmRegistry.c TSP.c tests web \
           2>&1 | tee cppcheck-report.txt
 
     - name: Upload cppcheck report

@@ -77,12 +77,12 @@ static void testRunNamedGraph(GraphTestCase testCase) {
     NamedGraphDestroy(&namedGraph);
 }
 
-static void runTSPAlgorithms(NamedGraph* namedGraph, const char* graphName, double actualCost, Tour* heldKarpTour) {
+static void runTSPAlgorithms(NamedGraph* namedGraph, const char* graphName, double actualCost, const Tour* heldKarpTour) {
     if (!namedGraph) return;
 
     printf("\n\n\t\tTESTING GRAPH: %s\n", graphName);
 
-    Graph* g = namedGraph->g;
+    const Graph* g = namedGraph->g;
     unsigned int numVertices = GraphGetNumVertices(g);
 
     Tour* nearestNeighbourTour = NULL;
@@ -112,7 +112,7 @@ static void runTSPAlgorithms(NamedGraph* namedGraph, const char* graphName, doub
     // 1. Held-Karp (only for GraphGetNumVertices(ng->g) <= 20)
     printf("\n[Held-Karp]\n");
     if (heldKarpTour) TourDisplay(heldKarpTour);
-    else printf("Disabled because graph has too many vertices (%u > %u) and it would be too slow.\n", numVertices, 20);
+    else printf("Disabled because graph has too many vertices (%u > 20) and it would be too slow.\n", numVertices);
 
     // 2. Nearest Neighbour (called directly to keep nearestNeighbourTour)
     printf("\n[Nearest Neighbour Heuristic]\n");
@@ -128,25 +128,19 @@ static void runTSPAlgorithms(NamedGraph* namedGraph, const char* graphName, doub
         Tour * twoOptTour = TourDeepCopy(nearestNeighbourTour);
         executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
             .tspFun = TwoOpt_Adapter, .name = "2-Opt Improvement", .maxVertices = 0, .extra = twoOptTour });
-    }
 
-    // 3.1. Or-Opt Improvement (based on Nearest Neighbour)
-    if (nearestNeighbourTour) {
+        // 3.1. Or-Opt Improvement (based on Nearest Neighbour)
         Tour* orOptTour = TourDeepCopy(nearestNeighbourTour);
         executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
             .tspFun = OrOpt_Adapter, .name = "Or-Opt Improvement", .maxVertices = 0, .extra = orOptTour });
-    }
 
-    // 3.2. 3-Opt Improvement (based on Nearest Neighbour)
-    if (nearestNeighbourTour) {
+        // 3.2. 3-Opt Improvement (based on Nearest Neighbour)
         // gated (cubic per pass): only copy the seed when it will actually run, else executeDisplay leaks it
         Tour* threeOptTour = (numVertices <= 60) ? TourDeepCopy(nearestNeighbourTour) : NULL;
         executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
             .tspFun = ThreeOpt_Adapter, .name = "3-Opt Improvement", .maxVertices = 60, .extra = threeOptTour });
-    }
 
-    // 3.3. Lin-Kernighan Improvement (based on Nearest Neighbour)
-    if (nearestNeighbourTour) {
+        // 3.3. Lin-Kernighan Improvement (based on Nearest Neighbour)
         Tour* lkTour = TourDeepCopy(nearestNeighbourTour);
         executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
             .tspFun = LinKernighan_Adapter, .name = "Lin-Kernighan Improvement", .maxVertices = 0, .extra = lkTour });

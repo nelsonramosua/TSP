@@ -68,12 +68,13 @@ Tour* ThreeOpt_ImproveTour(const Graph* g, Tour* initialTour);
 Tour* LinKernighan_ImproveTour(const Graph* g, Tour* initialTour);
 
 // Metaheuristics (Implemented in their respective .c files)
-Tour* SimulatedAnnealing_FindTour(const Graph* g, unsigned int* initialTour);
+Tour* SimulatedAnnealing_FindTour(const Graph* g, const unsigned int* initialTour);
 Tour* AntColony_FindTour(const Graph* g);
 Tour* GeneticAlgorithm_FindTour(const Graph* g);
 Tour* TabuSearch_FindTour(const Graph* g);
 Tour* GRASP_FindTour(const Graph* g);
 Tour* ISPO_FindTour(const Graph* g);
 Tour* IteratedLocalSearch_FindTour(const Graph* g);
+Tour* IteratedLocalSearch_FindTourTimed(const Graph* g, double seconds);
 
 #endif // _TRAVELING_SALESMAN_PROBLEM_H_

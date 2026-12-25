@@ -43,6 +43,7 @@ LIB_SRCS = $(GRAPH_DIR)/Graph.c \
          $(META_DIR)/TwoOpt.c \
          $(META_DIR)/OrOpt.c \
          $(META_DIR)/ThreeOpt.c \
+         $(META_DIR)/LocalSearch.c \
          $(META_DIR)/LinKernighan.c \
          $(META_DIR)/TabuSearch.c \
          $(META_DIR)/GRASP.c \

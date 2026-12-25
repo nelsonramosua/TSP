@@ -1,6 +1,6 @@
 // LowerBound_HeldKarp.c - Held-Karp Lagrangian relaxation lower bound for TSP.
 //
-// O(N^2).
+// O(MAX_ITERS * N^2).
 //
 // Nelson Ramos, 124921.
 //
@@ -14,18 +14,17 @@
 // In fact, I cannot say I fully understand the algorithm... :')
 
 #include "../../TravelingSalesmanProblem.h"
+#include "../../headers/DistanceMatrix.h"
 #include "../../headers/LowerBounds.h"
 
 #include <stdlib.h>
 #include <stdio.h>
 #include <float.h>
 #include <math.h>
-#include <string.h>
-#include <assert.h>
 
 // Tune configuration in headers/LowerBounds.h.
 
-static int computeAdjustedOneTree(const Graph* g, const double* pi, unsigned int root, double* outCostOneTree, unsigned int* degrees);
+static int computeAdjustedOneTree(const double* D, unsigned int numVertices, const double* pi, unsigned int root, double* outCostOneTree, unsigned int* degrees);
 
 // calcs Held-Karp lower bound
 double LowerBound_HeldKarp(const Graph* g) {
@@ -35,69 +34,62 @@ double LowerBound_HeldKarp(const Graph* g) {
         return -1.0;
     }
 
-    double bestDual = -DBL_MAX;           
+    double bestDual = -DBL_MAX;
 
     unsigned int numVertices = GraphGetNumVertices(g);
     if (numVertices <= 1) return 0.0;
 
-    // init mults pi = 0
-    double* pi = calloc(numVertices, sizeof(double));
+    // any tour's cost tells the ascent how far it may still have to climb
+    Tour* tour = numVertices > 2 ? NearestNeighbour_FindTour(g, 0) : NULL;
+    double upperBound = tour ? tour->cost : DBL_MAX;
+    TourDestroy(&tour);
+
+    double* D = DistanceMatrixBuild(g);
+    double* pi = calloc(numVertices, sizeof(double)); // init mults pi = 0
+    double* direction = calloc(numVertices, sizeof(double));
     unsigned int* degrees = malloc(numVertices * sizeof(unsigned int));
-    if (!pi || !degrees) { free(pi); free(degrees); return -1.0; }
+    if (!D || !pi || !direction || !degrees) { free(D); free(pi); free(direction); free(degrees); return -1.0; }
 
-    for (unsigned int iter = 0; iter < MAX_ITERS; iter++) {
+    double lambda = INITIAL_LAMBDA;
+    unsigned int stalled = 0;
+
+    for (unsigned int iter = 0; iter < MAX_ITERS && lambda > MIN_LAMBDA; iter++) {
         double adjustedCost;
-        int ok = computeAdjustedOneTree(g, pi, FIXED_START_ROOT, &adjustedCost, degrees);
-
-        if (!ok || adjustedCost >= DBL_MAX / 2.0) {
-            // discon. w/ adj weights - small rand perturbation
-            for (unsigned int i = 0; i < numVertices; i++) pi[i] += ((double)rand() / RAND_MAX - 0.5) * 1e-3;
-            continue;
-        }
+        if (!computeAdjustedOneTree(D, numVertices, pi, FIXED_START_ROOT, &adjustedCost, degrees)) break; // no 1-tree: disconnected, whatever pi is
 
         // L(pi) = cost(1-tree) - 2 * sum(pi)
         double sumPi = 0.0;
         for (unsigned int i = 0; i < numVertices; i++) sumPi += pi[i];
-
         double Lpi = adjustedCost - 2.0 * sumPi;
 
-        if (Lpi > bestDual) bestDual = Lpi;
+        if (Lpi > bestDual) { bestDual = Lpi; stalled = 0; }
+        else if (++stalled >= PATIENCE) { lambda /= 2.0; stalled = 0; }
 
         // subgradient s_i = degree_i - 2
-        double* subGradient = malloc(numVertices * sizeof(double));
-        if (!subGradient) break;
-
         double sqNorm = 0.0;
-
         for (unsigned int i = 0; i < numVertices; i++) {
-            subGradient[i] = (double)((int)degrees[i] - 2);
-            sqNorm += subGradient[i] * subGradient[i];
+            double s = (double)degrees[i] - 2.0;
+            sqNorm += s * s;
         }
+        if (sqNorm == 0.0) break; // all degrees = 2: the 1-tree is a tour, so the bound is the optimum
 
-        // all degrees = 2 
-        if (sqNorm == 0.0) { free(subGradient); break; }
-
-        // diminishing step size
-        double stepSize = STEP0 / sqrt((double)(iter + 1));
-        double denom = 1.0 + sqNorm;
-
-        for (unsigned int i = 0; i < numVertices; i++) pi[i] += (stepSize * subGradient[i]) / denom;
-
-        free(subGradient);
+        // Held-Karp step: proportional to the gap still to close, which adapts it to the scale of the weights.
+        // Part of the previous direction is kept, to damp zigzagging.
+        double target = upperBound != DBL_MAX ? upperBound : Lpi + 0.1 * fabs(Lpi) + 1.0;
+        double step = lambda * fmax(target - Lpi, 0.0) / sqNorm;
+        for (unsigned int i = 0; i < numVertices; i++) {
+            direction[i] = 0.7 * ((double)degrees[i] - 2.0) + 0.3 * direction[i];
+            pi[i] += step * direction[i];
+        }
     }
 
-    free(pi);
-    free(degrees);
+    free(D); free(pi); free(direction); free(degrees);
 
-    if (!isfinite(bestDual)) return -1.0;
-
-    return bestDual;
+    return bestDual == -DBL_MAX ? -1.0 : bestDual;
 }
 
 // calc 1-tree on adjusted weights w'(i,j) = original + pi[i] + pi[j].
-static int computeAdjustedOneTree(const Graph* g, const double* pi, unsigned int root, double* outCostOneTree, unsigned int* degrees) {
-    unsigned int numVertices = GraphGetNumVertices(g);
-
+static int computeAdjustedOneTree(const double* D, unsigned int numVertices, const double* pi, unsigned int root, double* outCostOneTree, unsigned int* degrees) {
     if (numVertices == 0) { *outCostOneTree = 0.0; return 1; }
 
     // reset degrees
@@ -117,7 +109,7 @@ static int computeAdjustedOneTree(const Graph* g, const double* pi, unsigned int
     unsigned int start = (root == 0) ? 1 : 0;
     key[start] = 0.0;
 
-    unsigned int verticesToAdd = numVertices - 1; 
+    unsigned int verticesToAdd = numVertices - 1;
     double mstCostAdjusted = 0.0;
 
     // Prim MST excluding root
@@ -140,7 +132,7 @@ static int computeAdjustedOneTree(const Graph* g, const double* pi, unsigned int
             if (v == root) continue;
             if (inMst[v]) continue;
 
-            double w = GetEdgeWeight(g, (unsigned int)u, v);
+            double w = DIST_AT(D, numVertices, (unsigned int)u, v);
             if (w == DBL_MAX) continue;
 
             double wAdj = w + pi[u] + pi[v];
@@ -164,14 +156,14 @@ static int computeAdjustedOneTree(const Graph* g, const double* pi, unsigned int
     for (unsigned int v = 0; v < numVertices; v++) {
         if (v == root) continue;
 
-        double w = GetEdgeWeight(g, root, v);
+        double w = DIST_AT(D, numVertices, root, v);
         if (w == DBL_MAX) continue;
 
         double wAdj = w + pi[root] + pi[v];
 
-        if (wAdj < best1) { 
-            best2 = best1; best2v = best1v; 
-            best1 = wAdj; best1v = (int)v; 
+        if (wAdj < best1) {
+            best2 = best1; best2v = best1v;
+            best1 = wAdj; best1v = (int)v;
         }
         else if (wAdj < best2) { best2 = wAdj; best2v = (int)v; }
     }

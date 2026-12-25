@@ -25,7 +25,7 @@ typedef struct {
     void* extra;                           // Generic extra argument (Tour* or unsigned int* or NULL)
 } TSPAlgorithm;
 
-static void runTSPAlgorithms(NamedGraph* ng, const char* graphName, double actualCost, Tour* hk_tour);
+static void runTSPAlgorithms(NamedGraph* ng, const char* graphName, double actualCost, const Tour* hk_tour);
 static void testRunNamedGraph(GraphTestCase testCase);
 static void executeDisplay(NamedGraph* ng, unsigned int numVertices, TSPAlgorithm alg);
 

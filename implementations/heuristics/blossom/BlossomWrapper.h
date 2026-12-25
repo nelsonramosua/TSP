@@ -12,6 +12,6 @@
 #ifndef BLOSSOM_WRAPPER_H
 #define BLOSSOM_WRAPPER_H
 
-void blossomMWPM(int N, int E, int* u, int* v, double* w, int* match_out);
+void blossomMWPM(int N, int E, const int* u, const int* v, const double* w, int* match_out);
 
 #endif
