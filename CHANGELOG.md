@@ -18,6 +18,9 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The demo's map files store roads as compact text: the map of Portugal takes 60 KB instead of 196. Links shared before still work.
 - Diagrams, README, contributing guide, issue templates and labels brought up to date with what was added in 2.0 and 2.1.
 
+### Fixed
+- Lin-Kernighan and the genetic algorithm show their intermediate steps again, in the demo and in the animations: since 2.0, only the start or the end was reported.
+
 ## [2.1.0] — 2026-12-25
 
 ### Added

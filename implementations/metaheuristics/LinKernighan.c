@@ -33,6 +33,7 @@ Tour* LinKernighan_ImproveTour(const Graph* g, Tour* initialTour) {
     double cost = LocalSearchSetTour(s, initialTour->path);
     TraceEmit(s->tour, n, n, cost); // frame: seed tour
 
+    s->traced = 1;
     LocalSearchDescend(s);
     cost = LocalSearchCost(s);
     if (cost < initialTour->cost) {

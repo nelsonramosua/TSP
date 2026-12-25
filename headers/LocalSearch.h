@@ -29,6 +29,7 @@ typedef struct _LocalSearch {
     Range* journal;             // reversals since the last checkpoint
     size_t jCount, jCapacity;
     int outOfMemory;            // the tour is still valid, but the search stopped early
+    int traced;                 // set it to report every improving move of the descents that follow (see Trace.h)
 } LocalSearch;
 
 // Returns NULL on failure, or if the graph has fewer than 4 vertices (it then has at most one distinct tour).
