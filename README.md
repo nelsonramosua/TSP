@@ -2,8 +2,9 @@
 
 [![Language](https://img.shields.io/badge/language-C-blue.svg)](https://devdocs.io/c/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Year](https://img.shields.io/badge/year-2025-orange.svg)]()
-[![CI Status](https://github.com/nelsonramosua/TSP/workflows/TSP%20CI%2FCD/badge.svg)](https://github.com/nelsonramosua/TSP/actions)
+[![Year](https://img.shields.io/badge/year-2025--2026-orange.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/github/v/release/nelsonramosua/TSP)](https://github.com/nelsonramosua/TSP/releases/latest)
+[![CI Status](https://github.com/nelsonramosua/TSP/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nelsonramosua/TSP/actions/workflows/ci.yml)
 
 This repository implements multiple algorithms to solve the **Traveling Salesman Problem (TSP)**, including exact methods, heuristics, and meta-heuristics. It aims to compare the (best) Tours (paths, if you want) found by each.
 
@@ -332,7 +333,7 @@ pip install ziglang     # a C compiler that targets WebAssembly
 make demo               # http://localhost:8000/demo/
 ```
 
-- **Maps:** an open one, or one with real roads and distances ([OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, routed by OSRM; made by `tools/make_demo_maps.py`): the municipality of Oliveira do Bairro (47 places), the district of Aveiro (100), Portugal, the Iberian Peninsula, France, Italy, and Europe's capitals (30 each).
+- **Maps:** an open one, or one with real roads and distances ([OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, routed by OSRM; made by `tools/make_demo_maps.py`): the municipality of Oliveira do Bairro (47 places), the district of Aveiro (100), Portugal, the Iberian Peninsula, France and Italy (30 each), and Europe (100).
 - **Problems:** one tour, one tour where there and back differ (wind on the open map, the roads themselves on the others), and deliveries by several vans, with or without set times (over several days on the largest maps).
 - **Races:** two algorithms side by side.
 - **Links and files:** "Copy link" shares the cities, the algorithm and the run. TSPLIB files can be opened and downloaded, and the downloads work with `./TSP`.
