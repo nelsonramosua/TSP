@@ -31,6 +31,7 @@
 #include "../../headers/LocalSearch.h"
 #include "../../headers/DistanceMatrix.h"
 #include "../../headers/Metaheuristics.h"
+#include "../../headers/Trace.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -251,6 +252,7 @@ static double tryOrOpt(LocalSearch* s, unsigned int a) {
 
 double LocalSearchDescend(LocalSearch* s) {
     double total = 0.0;
+    int traced = s->traced && TraceActive();
     while (s->qCount > 0 && !s->outOfMemory) {
         unsigned int c = s->queue[s->qHead];
         s->qHead = (s->qHead + 1) % s->n;
@@ -259,7 +261,11 @@ double LocalSearchDescend(LocalSearch* s) {
 
         double gain = tryLinKernighan(s, c);
         if (gain == 0.0) gain = tryOrOpt(s, c);
-        if (gain > 0.0) { total += gain; push(s, c); }
+        if (gain > 0.0) {
+            total += gain;
+            push(s, c);
+            if (traced) TraceEmit(s->tour, s->n, s->n, LocalSearchCost(s)); // frame: after move
+        }
     }
     return total;
 }

@@ -97,6 +97,8 @@ Tour* GeneticAlgorithm_FindTour(const Graph* g) {
     memcpy(bestOverall.path, population->individuals[0].path, numVertices * sizeof(unsigned int));
     bestOverall.cost = population->individuals[0].cost;
 
+    TraceEmit(bestOverall.path, numVertices, numVertices, bestOverall.cost); // frame: best of the random population
+
     // evolution loop
     for (unsigned int generation = 0; generation < GA_NUM_GENERATIONS; generation++) {
         // elitism (keep best individuals from current pop)
@@ -121,6 +123,7 @@ Tour* GeneticAlgorithm_FindTour(const Graph* g) {
         // memetic step: improve a few offspring (their order is random, so the first ones will do)
         for (unsigned int i = 0; i < GA_LOCAL_SEARCHES; i++) {
             unsigned int* path = bufferPop->individuals[GA_ELITISM_COUNT + i].path;
+            search->traced = generation == 0 && i == 0; // frames: the first descent, move by move (it does most of the work)
             LocalSearchSetTour(search, path);
             LocalSearchDescend(search);
             memcpy(path, search->tour, numVertices * sizeof(unsigned int));

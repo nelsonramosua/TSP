@@ -54,6 +54,7 @@ def main():
     coords, frames = parse(src)
     if not frames:
         print("no frames"); sys.exit(1)
+    frames = [frame for k, frame in enumerate(frames) if k == 0 or frame != frames[k - 1]]  # an unchanged tour says nothing
     frames = subsample(frames, cap)
 
     xs = [c[0] for c in coords]; ys = [c[1] for c in coords]
