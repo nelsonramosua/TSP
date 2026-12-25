@@ -17,8 +17,8 @@ typedef struct _NamedGraph {
     Graph* g;
     char** cityNames;                   // size = GraphGetNumVertices(g)
 
-    HashMap* nameToIndexMap;            // mapping: name -> index 
-    unsigned int numNamedVertices;      // namedCities counter
+    HashMap* nameToIndexMap;            // mapping: name -> index
+    unsigned int numNamedVertices;      // how many have a name
 } NamedGraph;
 
 NamedGraph* NamedGraphCreate(unsigned int numVertices);

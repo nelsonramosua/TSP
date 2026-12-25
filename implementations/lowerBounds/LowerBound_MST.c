@@ -8,11 +8,9 @@
 
 #include "../../TravelingSalesmanProblem.h"
 #include "../../headers/LowerBounds.h"
+#include "../../headers/PrimMST.h"
 
 #include <stdio.h>
-
-// Forward declaration of the MST calculation function from Prim_MST.c. (O(N^2))
-extern double Prim_CalculateMSTCost(const Graph* g); 
 
 // public interface for the Lower Bound calculation
 double LowerBound_MST(const Graph* g) {
@@ -20,7 +18,7 @@ double LowerBound_MST(const Graph* g) {
         fprintf(stderr, "Error: Lower bound calculation requires a weighted, non-digraph.\n");
         return 0.0;
     }
-    
+
     // cost of MST is the standard lower bound for TSP
     return Prim_CalculateMSTCost(g);
 }

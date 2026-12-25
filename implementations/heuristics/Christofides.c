@@ -17,6 +17,7 @@
 // I could not for the life of me get this to work well... must have some bug in here.
 // Update 09/26: fixed the Blossom Wrapper. Now works rather well.
 
+#include "../../headers/PrimMST.h"
 #include "../../TravelingSalesmanProblem.h"
 #include "blossom/BlossomWrapper.h"
 #include "../../headers/Trace.h"
@@ -39,9 +40,6 @@ unsigned int* findEulerianTourFromEdgeCounts(const int *edgeCntIn, unsigned int 
 
 // converts the Eulerian tour into a Hamiltonian cycle by skipping repeated vertices (shortcut).
 double shortcutEuler(const Graph* g, const unsigned int* euler, unsigned int size, unsigned int* hamilton, unsigned int N);
-
-// external MST function. go to implementations/mst/Prim_MST.c
-extern Graph* MST_PrimGraph(const Graph* g);
 
 Tour* Christofides_FindTour(const Graph* g) {
     unsigned int numVertices = GraphGetNumVertices(g);

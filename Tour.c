@@ -18,15 +18,15 @@ Tour* TourCreate(unsigned int numVertices) {
     // path arr size is numVertices + 1 (to close cycle)
     t->path = (unsigned int*) calloc(numVertices + 1, sizeof(unsigned int));
     if (!t->path) { free(t); return NULL; }
-    
+
     // first element is size
-    t->numVertices = numVertices + 1; 
+    t->numVertices = numVertices + 1;
     t->cost = 0.0;
     t->cityNames = NULL;
-    
+
     // init path elems to UINT_MAX
     for (unsigned int i = 0; i < t->numVertices; i++) t->path[i] = UINT_MAX;
-    
+
     return t;
 }
 
@@ -57,7 +57,7 @@ Tour* TourDeepCopy(const Tour* src) {
     copy->path = (unsigned int*) malloc(copy->numVertices * sizeof(unsigned int));
     if (!copy->path) { free(copy); return NULL; }
     for (unsigned int i = 0; i < copy->numVertices; i++) copy->path[i] = src->path[i];
-    
+
     // deep copy city names
     if (src->cityNames) {
         copy->cityNames = malloc(copy->numVertices * sizeof(char*));
@@ -77,7 +77,7 @@ void TourMapCityNames(Tour* tour, const NamedGraph* ng) {
 
     // free previous city names if any
     if (tour->cityNames) {
-        for (unsigned int i = 0; i < tour->numVertices; i++) 
+        for (unsigned int i = 0; i < tour->numVertices; i++)
             if (tour->cityNames[i]) { free(tour->cityNames[i]); tour->cityNames[i] = NULL; }
         free(tour->cityNames); tour->cityNames = NULL;
     }
@@ -88,7 +88,8 @@ void TourMapCityNames(Tour* tour, const NamedGraph* ng) {
     // finally... actually map (with safeguards). I legit lost like 2h trying to fix a memory bug here.
     for (unsigned int i = 0; i < tour->numVertices; i++) {
         unsigned int index = tour->path[i];
-        if (index == UINT_MAX || index >= tour->numVertices || !ng->cityNames[index]) {
+        // (numVertices counts the return to the first city, so the last valid index is numVertices - 2)
+        if (index == UINT_MAX || index + 1 >= tour->numVertices || !ng->cityNames[index]) {
             char buffer[64];
             snprintf(buffer, sizeof(buffer), "%u", index);
             tour->cityNames[i] = strdup(buffer);
@@ -102,7 +103,7 @@ void TourDisplay(const Tour* t) {
     printf("  Cost: %.2f\n", t->cost);
     printf("  Path: ");
     for (unsigned int i = 0; i < t->numVertices; i++) {
-        if (t->path[i] == UINT_MAX) break; 
+        if (t->path[i] == UINT_MAX) break;
 
         if (t->cityNames) printf("%s", t->cityNames[i]); // cityNames already mapped by TourMapCityNames
         else printf("%u", t->path[i]);                   // else print vertex indices
@@ -124,7 +125,7 @@ int TourInvariant(const Tour* t, unsigned int numVertices) {
     if (t->path[numVertices] != t->path[0]) return 0;
     return 1;
 }
-    
+
 static int isPermutation(const unsigned int* path, unsigned int numVertices) {
     int* visited = calloc(numVertices, sizeof(int));
     if (!visited) return 0;
