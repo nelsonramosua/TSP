@@ -7,7 +7,7 @@ title: Home
 
 [![Language](https://img.shields.io/badge/language-C-blue.svg)](https://devdocs.io/c/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/nelsonramosua/TSP/blob/main/LICENSE)
-[![CI Status](https://github.com/nelsonramosua/TSP/workflows/TSP%20CI%2FCD%20Pipeline/badge.svg)](https://github.com/nelsonramosua/TSP/actions)
+[![CI Status](https://github.com/nelsonramosua/TSP/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nelsonramosua/TSP/actions)
 
 An educational implementation of **algorithms** to solve the Traveling Salesman Problem, written from scratch in pure C.
 

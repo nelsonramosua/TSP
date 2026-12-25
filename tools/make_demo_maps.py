@@ -5,11 +5,12 @@ Usage: python3 tools/make_demo_maps.py <map>...      (the names are in MAPS belo
 
 Only needed to change the cities; the results are in the repository. Shared links hold city numbers, so new cities go at the end.
 (In the maps whose places come from OpenStreetMap, making them again may change the numbers.)
-Each map takes from ten to a hundred requests to OSRM's public server, a second apart.
+Each map takes from ten to 125 requests to OSRM's public server, a second apart.
 A new map also needs a line in MAPS, in docs/demo/problem.js.
 Roads: (c) OpenStreetMap contributors (ODbL), routed by OSRM.
 Outline: Natural Earth (public domain), or OpenStreetMap.
 """
+import itertools
 import json
 import math
 import sys
@@ -80,6 +81,21 @@ EUROPE = [
     ("Bratislava", 48.1486, 17.1077),
     ("London", 51.5074, -0.1278), ("Oslo", 59.9139, 10.7522), ("Bern", 46.9480, 7.4474), ("Belgrade", 44.7866, 20.4489),
     ("Sarajevo", 43.8563, 18.4131),
+    # and seventy more, spread over the map
+    ("Porto", 41.150, -8.611), ("Seville", 37.389, -5.984), ("Valencia", 39.470, -0.376), ("Barcelona", 41.387, 2.170), ("Bilbao", 43.263, -2.935),
+    ("Bordeaux", 44.838, -0.579), ("Nantes", 47.218, -1.554), ("Lyon", 45.764, 4.836), ("Marseille", 43.296, 5.370), ("Manchester", 53.480, -2.242),
+    ("Edinburgh", 55.953, -3.188), ("Belfast", 54.597, -5.930), ("Frankfurt", 50.110, 8.682), ("Hamburg", 53.551, 9.994), ("Munich", 48.137, 11.576),
+    ("Milan", 45.464, 9.190), ("Naples", 40.852, 14.268), ("Palermo", 38.116, 13.361), ("Krakow", 50.062, 19.937), ("Gdansk", 54.352, 18.647),
+    ("Gothenburg", 57.709, 11.975), ("Bergen", 60.393, 5.324), ("Trondheim", 63.430, 10.395), ("Umea", 63.826, 20.263), ("Podgorica", 42.441, 19.263),
+    ("Tirana", 41.328, 19.818), ("Skopje", 41.998, 21.435), ("Thessaloniki", 40.640, 22.944), ("Cluj-Napoca", 46.770, 23.591), ("Chisinau", 47.011, 28.864),
+    ("Zurich", 47.377, 8.541), ("Turin", 45.070, 7.687), ("Venice", 45.490, 12.242), ("Florence", 43.770, 11.256), ("Bari", 41.117, 16.872),
+    ("Catania", 37.508, 15.083), ("Nice", 43.710, 7.262), ("Toulouse", 43.605, 1.444), ("Lille", 50.629, 3.057), ("Strasbourg", 48.573, 7.752),
+    ("Brest", 48.390, -4.486), ("Zaragoza", 41.649, -0.889), ("Malaga", 36.721, -4.421), ("A Coruna", 43.362, -8.412), ("Cologne", 50.938, 6.960),
+    ("Stuttgart", 48.776, 9.183), ("Leipzig", 51.340, 12.375), ("Hanover", 52.376, 9.732), ("Graz", 47.071, 15.439), ("Birmingham", 52.486, -1.890),
+    ("Glasgow", 55.864, -4.252), ("Cardiff", 51.482, -3.179), ("Plymouth", 50.375, -4.143), ("Inverness", 57.478, -4.225), ("Cork", 51.898, -8.476),
+    ("Galway", 53.271, -9.057), ("Aarhus", 56.163, 10.204), ("Stavanger", 58.970, 5.733), ("Sundsvall", 62.391, 17.307), ("Lulea", 65.585, 22.157),
+    ("Oulu", 65.012, 25.465), ("Tampere", 61.498, 23.761), ("Wroclaw", 51.108, 17.038), ("Poznan", 52.406, 16.925), ("Kosice", 48.716, 21.261),
+    ("Timisoara", 45.749, 21.209), ("Constanta", 44.173, 28.638), ("Varna", 43.214, 27.915), ("Split", 43.508, 16.440), ("Istanbul", 41.008, 28.978),
 ]
 
 # countries: whose outline to draw and to fit in the map (their islands far from the cities are left out); None: all that is around the cities
@@ -92,7 +108,7 @@ MAPS = {
     "iberia": {"cities": IBERIA, "countries": ["PRT", "ESP"], "legs": 40},
     "france": {"cities": FRANCE, "countries": ["FRA"], "legs": 40},
     "italy": {"cities": ITALY, "countries": ["ITA"], "legs": 40},
-    "europe": {"cities": EUROPE, "countries": None, "legs": 12, "show": [(24.1, 66.0)]},
+    "europe": {"cities": EUROPE, "countries": None, "legs": 40, "show": [(24.1, 66.0)]},
     "aveiro": {"area": (6, "Aveiro"), "places": 100, "always": ["city", "town"], "fill": ["village"], "legs": 60},
     "oliveira-do-bairro": {"area": (7, "Oliveira do Bairro"), "places": 100, "always": ["city", "town"],
                            "fill": ["village", "hamlet", "neighbourhood", "locality"], "legs": 60},
@@ -117,6 +133,36 @@ def osrm(service, cities, stops, options):
     return answer
 
 
+def drive(cities, stops):
+    """The points of the road from each stop to the next. The answer is one line for the whole trip, cut here at the stops:
+    much smaller than a line for each leg, which only comes with every driving instruction."""
+    answer = osrm("route", cities, stops, "overview=full&geometries=polyline&continue_straight=false")
+    line, legs = decode(answer["routes"][0]["geometry"]), answer["routes"][0]["legs"]
+    cuts = [0]
+    for stop in answer["waypoints"][1:]:
+        lon, lat = stop["location"]
+        cuts.append(next(i for i in range(cuts[-1], len(line)) if abs(line[i][0] - lon) + abs(line[i][1] - lat) < 2.5e-5))
+    parts = [line[a : b + 1] for a, b in zip(cuts, cuts[1:])]
+    for part, leg in zip(parts, legs):  # a stop found too soon, on a road that passes it twice, would show up here
+        length = sum(math.hypot((bx - ax) * math.cos(math.radians(ay)), by - ay) for (ax, ay), (bx, by) in zip(part, part[1:])) * 111195
+        assert abs(length - leg["distance"]) < 0.01 * leg["distance"] + 100, (length, leg["distance"])
+    return parts
+
+
+def decode(text):
+    """Google's polyline: the differences between points, in 1e-5 degrees and latitude first. Returns (longitude, latitude) pairs."""
+    values, value, shift = [], 0, 0
+    for c in text:
+        bits = ord(c) - 63
+        value |= (bits & 31) << shift
+        shift += 5
+        if bits < 32:
+            values.append(~(value >> 1) if value & 1 else value >> 1)
+            value = shift = 0
+    latitudes, longitudes = itertools.accumulate(values[::2]), itertools.accumulate(values[1::2])
+    return [(lon / 1e5, lat / 1e5) for lat, lon in zip(latitudes, longitudes)]
+
+
 def walk_over_all_pairs(n):
     """A walk that drives between every two cities at least once (Hierholzer), so that few long requests cover all pairs."""
     left = {v: set(range(n)) - {v} for v in range(n)}
@@ -135,6 +181,15 @@ def walk_over_all_pairs(n):
         else:
             walk.append(stack.pop())
     return walk + (list(range(1, n)) if n % 2 == 0 else [])  # the walk ends where it began, at 0
+
+
+def thin(points):
+    """Leaves out points too close to the one before to be seen, which are most of them on a long road: simplify is slow"""
+    kept = points[:1]
+    for p in points[1:-1]:
+        if math.hypot(p[0] - kept[-1][0], p[1] - kept[-1][1]) > 0.2:
+            kept.append(p)
+    return kept + points[-1:]
 
 
 def simplify(points, tolerance):
@@ -297,10 +352,10 @@ def make_map(name):
     walk = walk_over_all_pairs(n)
     for first in range(0, len(walk) - 1, legs):
         stops = walk[first : first + legs + 1]
-        for leg, a, b in zip(osrm("route", cities, stops, "steps=true&geometries=geojson&overview=false&continue_straight=false")["routes"][0]["legs"], stops, stops[1:]):
+        for points, a, b in zip(drive(cities, stops), stops, stops[1:]):
             if (min(a, b), max(a, b)) in roads:
                 continue
-            points = [project(*p) for step in leg["steps"] for p in step["geometry"]["coordinates"]]
+            points = thin([project(*p) for p in points])
             roads[min(a, b), max(a, b)] = polyline([(round(x), round(y)) for x, y in simplify(points if a < b else points[::-1], 1.0)])
     assert len(roads) == n * (n - 1) // 2
 
