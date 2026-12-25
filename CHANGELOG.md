@@ -13,12 +13,17 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **More maps with real roads in the web demo**: the municipality of Oliveira do Bairro, the district of Aveiro, the Iberian Peninsula, France, Italy and Europe (100 cities). `tools/make_demo_maps.py` (before: `make_portugal_map.py`) makes any of them.
 - On the largest maps, deliveries at set times may take several days.
 - `make diagrams` draws the README's diagrams from `docs/ARCHITECTURE.md`.
+- Tests for the data structures and the predefined graphs, which had almost none of their own.
 
 ### Changed
+- Tests are split by area (`tests/test_*.c`), and the comparison driver takes its algorithms from `AlgorithmRegistry.c`: a new algorithm is registered in one place.
+- The longest functions (Held-Karp, Ant Colony, ISPO and the Held-Karp bound) are split into smaller ones. Results are the same.
 - The demo's map files store roads as compact text: the map of Portugal takes 60 KB instead of 196. Links shared before still work.
 - Diagrams, README, contributing guide, issue templates and labels brought up to date with what was added in 2.0 and 2.1.
 
 ### Fixed
+- `NamedGraphGetOrAssignIndex` could overwrite a name given with `NamedGraphSetCityName`, and renaming a city could lose another with the same name.
+- `TourMapCityNames` read past the end of the names if a tour had an invalid city.
 - Lin-Kernighan and the genetic algorithm show their intermediate steps again, in the demo and in the animations: since 2.0, only the start or the end was reported.
 
 ## [2.1.0] — 2026-12-25

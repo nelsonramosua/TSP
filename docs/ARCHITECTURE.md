@@ -51,7 +51,7 @@ graph TB
     CLI --> Registry
     Web --> Registry
     Tests --> Registry
-    Driver --> Exact & Heur & Meta & Bounds
+    Driver --> Registry & Bounds
     Driver --> Factory
     CLI --> Reader & Factory & VRP
     Web --> VRP
@@ -109,27 +109,25 @@ The web demo skips the reader: JavaScript hands the distances over, and reads th
 ## Module Dependencies
 ```mermaid
 graph LR
-    Driver[TSPTest.c] --> Factory[GraphFactory.c]
-    Driver --> Exact[exact/*]
-    Driver --> Heur[heuristics/*]
-    Driver --> Meta[metaheuristics/*]
+    Driver[TSPTest.c] --> Registry[AlgorithmRegistry.c]
+    Driver --> Factory[GraphFactory.c]
     Driver --> Bounds[lowerBounds/*]
 
     Benchmark[benchmark.py] --> CLI[TSP.c]
-    CLI --> Registry[AlgorithmRegistry.c]
+    CLI --> Registry
     CLI --> TSPLIB[TSPLIB.c]
     CLI --> CVRP[CVRP.c]
     CLI --> Factory
     Web[tsp_wasm.c] --> Registry
     Web --> CVRP
-    Tests[run_tests.c] --> Registry
+    Tests[tests/] --> Registry
     Tests --> CVRP
     Tests --> TSPLIB
     Fuzz[fuzz_readers.c] --> TSPLIB
 
-    Registry --> Exact
-    Registry --> Heur
-    Registry --> Meta
+    Registry --> Exact[exact/*]
+    Registry --> Heur[heuristics/*]
+    Registry --> Meta[metaheuristics/*]
     Registry --> ATSP[ATSP.c]
 
     BranchAndCut[BranchAndCut.c] --> LinearProgram[LinearProgram.c]
