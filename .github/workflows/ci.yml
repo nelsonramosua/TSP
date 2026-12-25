@@ -49,6 +49,10 @@ jobs:
       if: runner.os == 'Linux'
       run: make -j4 test-sanitize
 
+    - name: Fuzz the file readers
+      if: runner.os == 'Linux'
+      run: make fuzz FUZZ_SECONDS=30 FUZZ_SEED=${{ github.run_number }}
+
     - name: Build with -Werror (zero-warning policy)
       run: |
         make clean
@@ -103,7 +107,7 @@ jobs:
 
     - name: Valgrind — command line tool
       run: |
-        for args in "-f instances/gr17.tsp -a 2opt,lk,ils,bnb-1tree" "-f instances/E-n22-k4.vrp"; do
+        for args in "-f instances/gr17.tsp -a 2opt,lk,ils,bnb-1tree,bnc" "-f instances/E-n22-k4.vrp"; do
           timeout 300 valgrind \
             --leak-check=full \
             --show-leak-kinds=all \

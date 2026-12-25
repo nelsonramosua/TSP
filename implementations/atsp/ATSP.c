@@ -24,6 +24,7 @@
 #include "../../headers/NeighbourList.h"
 #include "../../headers/Metaheuristics.h"
 #include "../../headers/Timer.h"
+#include "../../headers/Trace.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -178,7 +179,11 @@ Tour* ATSP_IteratedLocalSearch(const Graph* g, double seconds) {
         if (candidate <= cost + LS_EPS - T * log((rand() + 1.0) / (RAND_MAX + 1.0))) {
             cost = candidate;
             memcpy(current, s.tour, n * sizeof(unsigned int));
-            if (cost < bestCost - LS_EPS) { bestCost = cost; memcpy(best->path, current, n * sizeof(unsigned int)); }
+            if (cost < bestCost - LS_EPS) {
+                bestCost = cost;
+                memcpy(best->path, current, n * sizeof(unsigned int));
+                TraceEmit(best->path, n, n, bestCost); // frame: new best
+            }
         } else {
             memcpy(s.tour, current, n * sizeof(unsigned int));
             for (unsigned int i = 0; i < n; i++) s.pos[s.tour[i]] = i;

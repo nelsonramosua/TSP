@@ -46,6 +46,14 @@ jobs:
         "$RUNNER_TEMP/zig/bin/pip" install ziglang==0.17.1
         make wasm WASM_CC="$RUNNER_TEMP/zig/bin/python -m ziglang cc -target wasm32-wasi"
 
+    # written every night by nightly.yml; until then the page says that there are no results
+    - name: Get the benchmark results
+      run: |
+        if git ls-remote --exit-code origin refs/heads/benchmark-data; then
+          git fetch --depth 1 origin benchmark-data
+          git show FETCH_HEAD:history.json > docs/benchmarks/history.json
+        fi
+
     - name: Prepare docs for Jekyll
       run: |
         mkdir -p temp_processing

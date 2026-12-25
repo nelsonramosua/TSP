@@ -20,7 +20,9 @@
 
 #include "NamedGraph.h"
 
+#ifndef TSPLIB_MAX_DIMENSION // the fuzzer uses a small one
 #define TSPLIB_MAX_DIMENSION 5000 // the graph is complete: memory is O(N^2)
+#endif
 
 typedef struct _TSPLIBInstance {
     char name[64];

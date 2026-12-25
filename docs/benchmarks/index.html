@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TSP Solver: benchmarks</title>
+<meta name="description" content="How good, and how fast, each TSP algorithm of this project is, measured every night on TSPLIB instances.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Benchmarks</h1>
+  <p>Every night, each algorithm solves these TSPLIB instances, whose optima are known. Those that use chance run 10 times. <a href="../">About the project</a> · <a href="../demo/">Demo</a></p>
+  <p id="when" role="status">Loading the results…</p>
+</header>
+
+<main hidden>
+  <div class="filters">
+    <label>Instance <select id="instance"></select></label>
+    <label>Algorithm <select id="algorithm"></select></label>
+  </div>
+
+  <section>
+    <h2 id="scatter-title"></h2>
+    <p class="hint">Lower is better, and further left is faster. Select a point to follow that algorithm.</p>
+    <div id="scatter" class="chart"></div>
+  </section>
+
+  <section>
+    <h2 id="trend-title"></h2>
+    <p id="trend-note" class="hint"></p>
+    <div class="pair">
+      <figure><figcaption>Above the optimum</figcaption><div id="trend-gap" class="chart"></div></figure>
+      <figure><figcaption>Time</figcaption><div id="trend-time" class="chart"></div></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Average percentage above the optimum</h2>
+    <p class="hint">The bluer, the worse. The number under each instance's name is its cities. An empty cell means that the algorithm is not meant for that size.</p>
+    <div class="scroll"><table id="table"></table></div>
+  </section>
+</main>
+<div id="tooltip" hidden></div>
+<script src="benchmarks.js"></script>
+</body>
+</html>

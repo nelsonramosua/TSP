@@ -32,6 +32,8 @@ LIB_SRCS = $(GRAPH_DIR)/Graph.c \
          $(EXACT_DIR)/ExhaustiveSearchPruning.c \
          $(EXACT_DIR)/BranchAndBound.c \
          $(EXACT_DIR)/BranchAndBoundOneTree.c \
+         $(EXACT_DIR)/LinearProgram.c \
+         $(EXACT_DIR)/BranchAndCut.c \
          $(EXACT_DIR)/HeldKarp.c \
          $(HEUR_DIR)/NearestNeighbour.c \
          $(HEUR_DIR)/Greedy.c \
@@ -119,6 +121,30 @@ $(TEST_TARGETS): test-%: $(TESTS) $(TSP_CLI)
 test-sanitize:
 	$(MAKE) test BUILD_DIR=builds/sanitize TSP_CLI=builds/sanitize/TSP CFLAGS="-Wall -Wextra -g -O1 -Iheaders -fsanitize=address,undefined -fno-sanitize-recover=all"
 
+# Damaged files for the readers (tests/fuzz_readers.c), under the sanitizers. Dimensions are kept small, to try more files.
+FUZZ_SRCS = tests/fuzz_readers.c implementations/graph/TSPLIB.c implementations/graph/NamedGraph.c implementations/graph/HashMap.c implementations/graph/Graph.c implementations/graph/SortedList.c
+FUZZ_FLAGS = -Wall -Wextra -g -O1 -Iheaders -DTSPLIB_MAX_DIMENSION=40
+FUZZ_DIR = builds/fuzz
+FUZZ_SECONDS = 20
+FUZZ_SEED = 1
+
+fuzz:
+	mkdir -p $(FUZZ_DIR)
+	$(CC) $(FUZZ_FLAGS) -DFUZZ_STANDALONE -fsanitize=address,undefined -fno-sanitize-recover=all $(FUZZ_SRCS) -o $(FUZZ_DIR)/fuzz_readers $(LDFLAGS)
+	ASAN_OPTIONS=handle_abort=1 FUZZ_FILE=$(FUZZ_DIR)/input $(FUZZ_DIR)/fuzz_readers $(FUZZ_SECONDS) $(FUZZ_SEED) tests/fuzz/*
+
+# With libFuzzer. What it learns stays in $(FUZZ_DIR)/corpus, and a file that breaks something in $(FUZZ_DIR)/crash-*.
+CLANG = clang
+fuzz-libfuzzer:
+	mkdir -p $(FUZZ_DIR)/corpus
+	$(CLANG) $(FUZZ_FLAGS) -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all $(FUZZ_SRCS) -o $(FUZZ_DIR)/libfuzzer_readers $(LDFLAGS)
+	FUZZ_FILE=$(FUZZ_DIR)/input $(FUZZ_DIR)/libfuzzer_readers -max_total_time=$(FUZZ_SECONDS) -close_fd_mask=2 -timeout=10 -max_len=4096 -artifact_prefix=$(FUZZ_DIR)/ $(FUZZ_DIR)/corpus tests/fuzz
+
+# Quality and time of every algorithm: adds a line to the history that docs/benchmarks shows
+benchmark: $(TSP_CLI)
+	python3 tools/benchmark.py run docs/benchmarks/history.json
+	python3 tools/benchmark.py check docs/benchmarks/history.json
+
 # Utility targets
 
 # Local CodeQL (local static analysis) run. 
@@ -196,6 +222,9 @@ help:
 	@echo "  make -j test      - Run the automated tests (groups: $(TEST_GROUPS))"
 	@echo "  make test-exact   - Run one group"
 	@echo "  make -j test-sanitize - Same tests with AddressSanitizer and UBSan"
+	@echo "  make fuzz         - Damaged files for the readers (FUZZ_SECONDS=$(FUZZ_SECONDS) FUZZ_SEED=$(FUZZ_SEED))"
+	@echo "  make fuzz-libfuzzer - Same with libFuzzer (needs clang)"
+	@echo "  make benchmark    - Quality and time of every algorithm, for docs/benchmarks (minutes)"
 	@echo ""
 	@echo "Analysis targets:"
 	@echo "  make codeql       - Check CodeQL CLI, build a DB and run security-and-quality"
@@ -213,4 +242,4 @@ help:
 	@echo "  make clean        - Remove build directory, the binary and the local CodeQL database and SARIF"
 	@echo ""
 
-.PHONY: all run runvc clean rebuild loc help codeql gifs wasm demo test test-sanitize $(TEST_TARGETS)
+.PHONY: all benchmark fuzz fuzz-libfuzzer run runvc clean rebuild loc help codeql gifs wasm demo test test-sanitize $(TEST_TARGETS)

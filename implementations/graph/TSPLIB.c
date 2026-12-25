@@ -263,7 +263,8 @@ static int buildGraph(Parser* p) {
     for (unsigned int i = n; i-- > 0;)
         for (unsigned int j = n; j-- > (in->isAsymmetric ? 0 : i + 1);) {
             if (i == j) continue;
-            double w = p->W ? p->W[(size_t)i * n + j] : nodeDistance(p->type, in->x[i], in->y[i], in->x[j], in->y[j]);
+            double w = p->type == EW_EXPLICIT ? p->W[(size_t)i * n + j] : nodeDistance(p->type, in->x[i], in->y[i], in->x[j], in->y[j]);
+            if (!isfinite(w)) return fail(p, "coordinates too large", NULL);
             GraphAddWeightedEdge(in->graph->g, i, j, w);
         }
     return 1;
@@ -303,8 +304,9 @@ TSPLIBInstance* SolomonRead(const char* path) {
 
     unsigned int n = 0, id;
     while (ok && fscanf(f, "%u", &id) == 1) {
+        if (n == TSPLIB_MAX_DIMENSION) { ok = 0; break; }
         if (n == room) {
-            void* grown = room < TSPLIB_MAX_DIMENSION ? realloc(rows, 2 * room * sizeof(double[6])) : NULL;
+            void* grown = realloc(rows, 2 * room * sizeof(double[6]));
             if (!grown) { ok = 0; break; }
             rows = grown;
             room *= 2;
@@ -333,7 +335,10 @@ TSPLIBInstance* SolomonRead(const char* path) {
         in->ready[i] = rows[i][3]; in->due[i] = rows[i][4]; in->service[i] = rows[i][5];
     }
     for (unsigned int i = n; ok && i-- > 0;) // downwards: see buildGraph
-        for (unsigned int j = n; j-- > i + 1;) GraphAddWeightedEdge(in->graph->g, i, j, hypot(in->x[i] - in->x[j], in->y[i] - in->y[j]));
+        for (unsigned int j = n; ok && j-- > i + 1;) {
+            double d = hypot(in->x[i] - in->x[j], in->y[i] - in->y[j]);
+            ok = isfinite(d) && GraphAddWeightedEdge(in->graph->g, i, j, d);
+        }
 
     free(rows);
     if (!ok) { fprintf(stderr, "Error: %s: not a valid Solomon instance.\n", path); TSPLIBDestroy(&in); }

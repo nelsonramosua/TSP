@@ -50,6 +50,7 @@ Tour* ExhaustiveSearch_FindTour(const Graph* g);
 Tour* ExhaustiveSearchPruning_FindTour(const Graph* g);
 Tour* BranchAndBound_FindTour(const Graph* g);
 Tour* BranchAndBoundOneTree_FindTour(const Graph* g);
+Tour* BranchAndCut_FindTour(const Graph* g);
 
 Tour* HeldKarp_FindTour(const Graph* g);
 

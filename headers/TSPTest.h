@@ -51,6 +51,11 @@ static Tour* BranchAndBoundOneTree_Adapter(const Graph* g, void* unused) {
     return BranchAndBoundOneTree_FindTour(g);
 }
 
+static Tour* BranchAndCut_Adapter(const Graph* g, void* unused) {
+    (void)unused;
+    return BranchAndCut_FindTour(g);
+}
+
 static Tour* TwoOpt_Adapter(const Graph* g, void* extra) {
     return TwoOpt_ImproveTour((Graph*)g, (Tour*)extra);
 }
