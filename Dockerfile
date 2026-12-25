@@ -12,7 +12,7 @@ COPY . .
 # Build the TSP solver with optimizations
 RUN make clean && \
     make && \
-    strip TSP_COMPARISON
+    strip TSP_COMPARISON TSP
 
 # Stage 2: Runtime
 FROM ubuntu:26.04
@@ -31,19 +31,21 @@ RUN apt-get update && \
 WORKDIR /app
 
 # Copy binary and required files from builder
-COPY --from=builder /src/TSP_COMPARISON .
+COPY --from=builder /src/TSP_COMPARISON /src/TSP ./
+COPY --from=builder /src/instances ./instances
 COPY --from=builder /src/graphs ./graphs
 COPY --from=builder /src/README.md .
 COPY --from=builder /src/LICENSE .
 
 # Set permissions
-RUN chmod +x TSP_COMPARISON
+RUN chmod +x TSP_COMPARISON TSP
 
 # Create non-root user
 RUN useradd -m tspuser && \
     chown -R tspuser:tspuser /app
 USER tspuser
 
-# Default: run all graphs. Override with: docker run tsp N=3
+# Default: run all graphs. Override with: docker run tsp 3
+# Command line tool: docker run --entrypoint ./TSP tsp -f instances/berlin52.tsp
 ENTRYPOINT ["./TSP_COMPARISON"]
 CMD ["help"]

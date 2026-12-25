@@ -5,6 +5,11 @@
 graph TB
     subgraph "User Interface"
         A[TSPTest.c]
+        N[TSP.c]
+        O[Web demo]
+        P[tests]
+        Q[AlgorithmRegistry]
+        R[TSPLIB reader]
     end
     
     subgraph "Core Data Structures"
@@ -31,6 +36,14 @@ graph TB
     A --> B
     A --> C
     A --> K
+    N --> Q
+    O --> Q
+    P --> Q
+    N --> R
+    Q --> F
+    Q --> G
+    Q --> H
+    R --> D
     
     D --> C
     D --> E
@@ -86,6 +99,19 @@ graph LR
     Test --> Exact
     Test --> Heuristic
     Test --> Meta
+
+    Registry[AlgorithmRegistry.c] --> Exact
+    Registry --> Heuristic
+    Registry --> Meta
+    OneTree[BranchAndBoundOneTree] --> ILS[IteratedLocalSearch]
+    ILS --> NeighbourList
+    CVRP[CVRP.c] --> Graph
+    CLI[TSP.c] --> Registry
+    CLI --> TSPLIB[TSPLIB.c]
+    CLI --> CVRP
+    TSPLIB --> NamedGraph
+    Tests[run_tests.c] --> Registry
+    Web[tsp_wasm.c] --> Registry
 ```
 ---
 

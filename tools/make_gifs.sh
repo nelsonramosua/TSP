@@ -15,7 +15,7 @@ make >/dev/null
 
 echo "Building animate driver..."
 $CC -Wall -Wextra -Iheaders -I. -O2 tools/animate.c \
-    $(find builds -name '*.o' ! -name 'TSPTest.o') -o "$TMP/animate" -lm
+    $(find builds/implementations builds/GraphFactory.o builds/Tour.o -name '*.o') -o "$TMP/animate" -lm
 
 mkdir -p docs/gifs
 

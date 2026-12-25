@@ -18,7 +18,11 @@ This project was done for academic, experimentation and fun purposes, and thus s
 
 ## Key Features
 
-- **20 Algorithms** - From brute-force and Branch & Bound to Lin-Kernighan, Tabu Search, GRASP, ISPO and the genetic algorithm.
+- **22 Algorithms** - From brute-force and Branch & Bound to Lin-Kernighan, Iterated Local Search, Tabu Search, GRASP, ISPO and the genetic algorithm.
+- **[Interactive web demo](https://nelsonramosua.github.io/TSP/demo/)** - Place cities and watch the C code solve them in the browser (WebAssembly).
+- **Command Line Tool** - Runs any algorithm on any TSPLIB file, with seeds, repeated runs, statistics and CSV output.
+- **Capacitated Vehicle Routing (CVRP)** - Several vehicles, limited capacity.
+- **Automated Tests** - Cross-checks between exact methods, bounds and heuristics.
 - **Built-in Benchmarks** - TSPLIB instances.
 - **Real-world Graphs** - Portuguese and European cities.
 - **Named Vertices** - City names support.
@@ -56,6 +60,7 @@ TSP/
 │   |   ├── HeldKarp.c
 │   |   ├── ExhaustiveSearchPruning.c
 │   |   ├── BranchAndBound.c
+│   |   ├── BranchAndBoundOneTree.c  # Branch & Bound on Held-Karp 1-tree bounds.
 │   │   └── ExhaustiveSearch.c
 │   ├── graph/                  # Graph utilities
 │   │   ├── Graph.c
@@ -64,6 +69,7 @@ TSP/
 │   │   ├── PriorityQueue.c     # Indexed min-heap ADT.
 │   │   ├── NeighbourList.c     # k-nearest-neighbour candidate lists.
 │   │   ├── DistanceMatrix.c    # Dense N*N edge-weight cache for O(1) lookups.
+│   │   ├── TSPLIB.c            # Reads TSPLIB files (.tsp / .vrp).
 │   │   └── SortedList.c
 │   ├── heuristics/             # Heuristic algorithms
 │   │   ├── Greedy.c
@@ -86,12 +92,19 @@ TSP/
 │   │   ├── AntColony.c
 │   │   ├── TabuSearch.c
 │   │   ├── GRASP.c
+│   │   ├── IteratedLocalSearch.c   # 2-Opt + Or-Opt descent, kicked by double bridges.
 │   │   └── ISPO.c              # Discrete PSO (mobile operators) + memetic 2-Opt local search.
+│   ├── vrp/                    # Capacitated Vehicle Routing (CVRP.c)
 │   └── mst/                    # Minimum Spanning Tree utilities (used by Christofides.c & LowerBound_MST.c).
 │       └── Prim_MST.c
 ├── graphs/                     # Predefined and generated graphs (.dot)
 ├── builds/                      # build objects, when you run make, will go here.
-├── TSPTest.c                   # Comparison driver
+├── instances/                  # TSPLIB / CVRPLIB files for the command line tool
+├── tests/                      # Automated tests (make test)
+├── web/, docs/demo/            # Web demo: C interface and page
+├── TSPTest.c                   # Comparison driver (TSP_COMPARISON)
+├── TSP.c                       # Command line tool (TSP)
+├── AlgorithmRegistry.c         # Every algorithm behind one signature
 ├── Tour.c                      # Tour structure and utilities
 ├── GraphFactory.c              # Predefined graph generation
 ├── Makefile
@@ -168,6 +181,7 @@ The macro configurations for the metaheuristic algorithms can be tuned in header
 | **Exhaustive Search**     | Exact           | $O(N!)$                                | Finds the optimal solution; infeasible for $N \ge 12$.              |
 | **Exhaustive Search with Pruning** | Exact           | $O(N!)$                                | Optimized exhaustive search that prunes branches based on cost bounds. Still infeasible for $N \ge 12$.|
 | **Branch & Bound**        | Exact           | $O(N!)$ worst case                     | Exact DFS with an admissible lower bound (min-edge sum) + Nearest-Neighbour incumbent + nearest-first ordering; prunes hard, but still exponential (gated to small $N$). |
+| **Branch & Bound (1-tree)** | Exact         | exponential worst case, $O(N^2)$ per bound | Bounds each node with a minimum 1-tree tightened by subgradient ascent (Held & Karp). Proves the optimum of random instances with 70 cities in a fraction of a second; hard ones can still take very long (e.g. TSPLIB pr76, over a minute). |
 | **Held-Karp Algorithm**            | Exact           | $O(N^2 \times 2^N)$                    | Dynamic programming approach; finds the optimal solution for small graphs. Too slow for $N \ge 20$.|
 | **Nearest Neighbour**      | Heuristic       | $O(N^2)$                               | Fast, but solution quality may vary; starting point affects the tour. |
 | **Greedy Heuristic**      | Heuristic       | $O(N^2 \times \log N)$                        | Cheapest-insertion construction; each step inserts the vertex with the cheapest insertion cost (kept in a min-heap -- see `PriorityQueue.h`). |
@@ -184,6 +198,7 @@ The macro configurations for the metaheuristic algorithms can be tuned in header
 | **Genetic Algorithm (GA)** | Meta-heuristic | $O(N^2 \times \text{Generations} \times \text{Population})$ | Population-based search simulating evolution (selection, crossover, mutation). Depending on the # Generations, it can be very slow. For the current parameters, that's for around $N \ge 55$.|
 | **Tabu Search** | Meta-heuristic | $O(N^2 \times \text{Iterations}) = O(N^3 \times \text{TABU-MULTIPLIER})$ | Best-improvement 2-Opt search with a tabu list (recently-added edges are protected) plus an aspiration criterion; accepts worsening moves to escape local optima. |
 | **GRASP** | Meta-heuristic | $O(\text{Iterations} \times (N^2 + \text{2-Opt}))$ | Multi-start: each restart builds a randomized-greedy tour (restricted-candidate-list nearest neighbour) then improves it with 2-Opt; keeps the best. Reaches the optimum on several instances (e.g. Swiss42, Bays29). |
+| **Iterated Local Search** | Meta-heuristic | $O(N)$ per kick, $N \times \text{ILS-MULTIPLIER}$ kicks | Keeps one tour and repeats: local double-bridge kick, 2-Opt + Or-Opt descent around the kick only, roll back if worse. The best heuristic here (averages 0.4% over the optimum on A280, 0.3% on pcb442). |
 | **ISPO** | Meta-heuristic | $O(\text{Particles} \times \text{Iterations} \times N^2)$ | Discrete PSO whose velocity is a "mobile sequence" of move-a-city-*k*-steps operators (Wang, Mu & Zhu 2013), hybridised with a memetic 2-Opt descent on every particle. Near-optimal on the tested instances (e.g. optimal on Bays29/Oliver30/Swiss42, ~0.5% on kroA100). |
 | **Lower Bound MST**     | Utility         | $O(N^2)$                          | Provides a minimum cost estimate using a **Minimum Spanning Tree**. |
 | **Lower Bound Held-Karp Lagrangian Relaxation**     | Utility         | $O(N^2)$                          | Provides a minimum cost estimate using a **Held-Karp Lagrangian Relaxation**. |
@@ -235,6 +250,9 @@ The same reasoning applies to Nearest Neighbour and Nearest Insertion (their "mi
 
     # Run only first 3 graphs
     ./TSP_COMPARISON 3
+
+    # Same, with a fixed RNG seed (repeats a run exactly; the seed is always printed)
+    ./TSP_COMPARISON 3 42
     ```
 
     **Sample Output:**
@@ -254,6 +272,46 @@ The same reasoning applies to Nearest Neighbour and Nearest Insertion (their "mi
 However, I caution you to not run past the first test graph with valgring, ad it will incredibly slow (test it!).\
 Furthermore, you can pass, through terminal, the **number of tests you want to run**, pex: `` make run N=3 ``.\
 **See Makefile for more info on this** (or run `` make help ``).
+
+---
+
+### Command Line Tool
+
+`make` also builds `TSP`, which runs chosen algorithms on a [TSPLIB](http://comopt.ifi.uni-heidelberg.de/software/TSPLIB95/) file. No recompiling needed:
+
+```bash
+./TSP --list                                                  # algorithm ids
+./TSP -f instances/berlin52.tsp -a lk,grasp,ils -r 20 -o 7542 # 20 runs of the stochastic ones, gap to the optimum 7542
+./TSP -n 200 -s 7 -a all                                      # random instance, seed 7, everything that scales to it
+./TSP -f instances/att48.tsp -a bnb-1tree -t att48.tour       # write the tour in TSPLIB format
+./TSP -f instances/A-n32-k5.vrp -o 784                        # vehicle routing
+```
+
+It supports the edge weight types `EUC_2D`, `CEIL_2D`, `MAN_2D`, `MAX_2D`, `GEO`, `ATT` and `EXPLICIT` (full and triangular matrices). Asymmetric instances are rejected.
+Every tour is checked, and its cost recomputed, before being reported.
+
+With `--csv` it prints one line per run, which `tools/plot_results.py` turns into a quality vs. time plot:
+
+```bash
+./TSP -f instances/berlin52.tsp -a all -r 20 -o 7542 --csv > results.csv
+python3 tools/plot_results.py results.csv results.png
+```
+
+### Tests
+
+```bash
+make -j test            # all groups, in parallel
+make -j test-sanitize   # same, with AddressSanitizer and UBSan
+```
+
+### Web Demo
+
+The [demo](https://nelsonramosua.github.io/TSP/demo/) runs this same C code, compiled to WebAssembly. To run it locally:
+
+```bash
+pip install ziglang     # a C compiler that targets WebAssembly
+make demo               # http://localhost:8000/demo/
+```
 
 ---
 
@@ -337,10 +395,11 @@ The $O(N^3)$-per-pass 3-Opt and the population/colony methods are gated off (the
 | Christofides | 2891 | 12.1% |
 | Simulated Annealing | 2839 | 10.1% |
 | GRASP | 2708 | 5.0% |
+| Iterated Local Search | 2588 (mean of 5 runs; best 2579) | 0.4% |
 | 3-opt / Ant Colony / Tabu / Genetic | disabled ($N > 60$) | n/a |
 | ISPO | disabled ($N > 100$) | n/a |
 
-The candidate-list local searches (2-Opt, Or-Opt, Lin-Kernighan), Simulated Annealing and GRASP all finish A280 in a few seconds or less (GRASP -- best here at 2708 -- runs 50 restarts sharing one candidate list and distance matrix).
+The candidate-list local searches (2-Opt, Or-Opt, Lin-Kernighan), Simulated Annealing and GRASP all finish A280 in a few seconds or less (GRASP runs 50 restarts sharing one candidate list and distance matrix).
 The $O(N^3)$-per-pass 3-Opt and the population/colony methods (Ant Colony, Tabu, Genetic) are gated off for $N > 60$ in the driver (Genetic at $N > 55$).
 
 ---
@@ -388,7 +447,20 @@ It can still be comparatively slow because of the population-wide crossover/fitn
 
 ---
 
+## Vehicle Routing (CVRP)
+
+`implementations/vrp/CVRP.c` solves the *capacitated vehicle routing problem*: several vehicles of limited capacity leave one depot and together serve every customer, minimising total distance.
+
+* **Clarke-Wright savings**, in the setting it was invented for.
+* **Ruin & recreate**: repeatedly takes out a few neighbouring customers and reinserts each where it is cheapest, accepting results as Simulated Annealing does. It finds the optimum of E-n22-k4 (375) and A-n32-k5 (784) in under half a second.
+
+The number of vehicles is not limited; the solution uses as many routes as minimise the distance.
+
+---
+
 ## Adding Custom Graphs
+
+For a TSPLIB file, just use the command line tool (above). To add a graph to the comparison driver:
 
 ### Step 1: Add prototype in `GraphFactory.h`
 ```c

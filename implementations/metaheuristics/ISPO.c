@@ -129,7 +129,7 @@ static void twoOptDescent(const double* D, unsigned int n, unsigned int* path, d
                 double before = DIST_AT(D, n, a, b) + DIST_AT(D, n, c, d);
                 double after  = DIST_AT(D, n, a, c) + DIST_AT(D, n, b, d);
                 if (before == DBL_MAX || after == DBL_MAX) continue;
-                if (after - before < -DBL_EPSILON) {
+                if (after - before < -LS_EPS) {
                     for (unsigned int lo = i + 1, hi = j; lo < hi; lo++, hi--) { unsigned int t = path[lo]; path[lo] = path[hi]; path[hi] = t; }
                     *cost += after - before;
                     improved = 1;
@@ -223,7 +223,7 @@ Tour* ISPO_FindTour(const Graph* g) {
         }
 
         // re-initialize velocities if gbest has stalled for m iterations (the paper's restart rule)
-        if (gbestCost < gPrev - DBL_EPSILON) stagnation = 0;
+        if (gbestCost < gPrev - LS_EPS) stagnation = 0;
         else if (++stagnation >= ISPO_STAGNATION) { for (unsigned int p = 0; p < P; p++) V[p].len = 0; stagnation = 0; }
     }
 

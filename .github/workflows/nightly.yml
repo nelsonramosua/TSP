@@ -63,16 +63,17 @@ jobs:
 
     - name: Valgrind — 3 graphs
       run: |
+        set -o pipefail # keep valgrind's exit status, not tee's
         timeout 300 valgrind \
           --leak-check=full \
           --show-leak-kinds=all \
           --track-origins=yes \
           --error-exitcode=1 \
           -s \
-          ./TSP_COMPARISON 3 2>&1 | tee valgrind-nightly.txt \
-        || true
+          ./TSP_COMPARISON 3 2>&1 | tee valgrind-nightly.txt
 
     - name: Upload Valgrind report
+      if: always()
       uses: actions/upload-artifact@v7
       with:
         name: nightly-valgrind-report

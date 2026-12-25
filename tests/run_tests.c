@@ -1,0 +1,414 @@
+// run_tests.c - automated tests.
+// Usage: run_tests <group> (see main); `make -j test` runs every group.
+//
+// Nelson Ramos, 124921.
+//
+// December, 2026.
+//
+// You may freely use and change this code, it has no warranty, and it is not necessary to give me credit.
+
+// Mostly properties that must hold on ANY instance (exact methods agree, bounds <= optimum <= heuristics, tracked cost == recomputed cost), checked on fixed-seed random graphs, plus published TSPLIB / CVRPLIB optima.
+// Algorithms print progress to stdout, which is silenced here; test reports go to stderr.
+
+#include "../TravelingSalesmanProblem.h"
+#include "../headers/AlgorithmRegistry.h"
+#include "../headers/CVRP.h"
+#include "../headers/GraphFactory.h"
+#include "../headers/TSPLIB.h"
+
+#include <math.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+static int checks = 0, failures = 0;
+
+#define CHECK(cond, ...) do { \
+        checks++; \
+        if (!(cond)) { failures++; fprintf(stderr, "FAIL %s:%d: %s -- ", __FILE__, __LINE__, #cond); fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); } \
+    } while (0)
+
+static int near(double a, double b) { return fabs(a - b) <= 1e-6 * (1.0 + fabs(a) + fabs(b)); }
+
+// ---------------------------------------------------------------- instances
+
+typedef enum { EUCLIDEAN_INT, EUCLIDEAN_REAL, NON_METRIC, SPARSE, NUM_KINDS } Kind;
+static const char* const KIND_NAMES[] = { "euclidean-int", "euclidean-real", "non-metric", "sparse" };
+
+static Graph* randomGraph(unsigned int n, Kind kind, unsigned int seed) {
+    srand(seed);
+    Graph* g = GraphCreate(n, 0, 1);
+    double* x = malloc(2 * n * sizeof(double));
+    for (unsigned int i = 0; i < 2 * n; i++) x[i] = rand() % 1000;
+    for (unsigned int i = 0; i < n; i++)
+        for (unsigned int j = i + 1; j < n; j++) {
+            double d = hypot(x[2 * i] - x[2 * j], x[2 * i + 1] - x[2 * j + 1]);
+            if (kind == EUCLIDEAN_INT) d = round(d);
+            if (kind == NON_METRIC || kind == SPARSE) d = 1 + rand() % 100;
+            if (kind == SPARSE && rand() % 100 < 45) continue;
+            GraphAddWeightedEdge(g, i, j, d);
+        }
+    free(x);
+    return g;
+}
+
+static double recomputedCost(const Graph* g, const Tour* t) {
+    double cost = 0.0;
+    for (unsigned int i = 0; i + 1 < t->numVertices; i++) {
+        double w = GetEdgeWeight(g, t->path[i], t->path[i + 1]);
+        if (w == DBL_MAX) return DBL_MAX;
+        cost += w;
+    }
+    return cost;
+}
+
+// runs an algorithm, checks the tour, and returns its cost (-1 if it found none)
+static double solve(const char* id, const Graph* g, const char* what) {
+    const Algorithm* a = AlgorithmFind(id);
+    CHECK(a != NULL, "%s", id);
+    if (!a) return -1.0;
+    Tour* t = a->solve(g);
+    if (!t) return -1.0;
+    CHECK(TourInvariant(t, GraphGetNumVertices(g)), "%s on %s", id, what);
+    double cost = recomputedCost(g, t);
+    CHECK(near(cost, t->cost), "%s on %s: reports %f, is %f", id, what, t->cost, cost);
+    TourDestroy(&t);
+    return cost;
+}
+
+static TSPLIBInstance* load(const char* name) {
+    char path[256];
+    snprintf(path, sizeof(path), "instances/%s", name);
+    TSPLIBInstance* in = TSPLIBRead(path);
+    CHECK(in != NULL, "%s", path);
+    return in;
+}
+
+// ---------------------------------------------------------------- groups
+
+static void testExact(void) {
+    // three independent methods must agree, on every kind of graph
+    for (int kind = 0; kind < NUM_KINDS; kind++)
+        for (unsigned int n = 4; n <= 9; n++)
+            for (unsigned int seed = 1; seed <= 12; seed++) {
+                char what[96];
+                snprintf(what, sizeof(what), "%s n=%u seed=%u", KIND_NAMES[kind], n, seed);
+                Graph* g = randomGraph(n, (Kind)kind, seed);
+                double expected = solve("held-karp", g, what);
+                CHECK(near(solve("brute-pruned", g, what), expected), "%s", what);
+                CHECK(near(solve("bnb", g, what), expected), "%s", what);
+                CHECK(near(solve("bnb-1tree", g, what), expected), "%s", what);
+                if (n <= 8) CHECK(near(solve("brute", g, what), expected), "%s", what);
+                GraphDestroy(&g);
+            }
+
+    for (int kind = 0; kind < NUM_KINDS; kind++)
+        for (unsigned int seed = 1; seed <= 4; seed++) {
+            Graph* g = randomGraph(14, (Kind)kind, seed);
+            CHECK(near(solve("bnb-1tree", g, KIND_NAMES[kind]), solve("held-karp", g, KIND_NAMES[kind])), "%s n=14 seed=%u", KIND_NAMES[kind], seed);
+            GraphDestroy(&g);
+        }
+
+    // published optima
+    static const struct { const char* file; double optimum; } known[] = {
+        {"gr17.tsp", 2085}, {"ulysses16.tsp", 6859}, {"gr21.tsp", 2707}, {"att48.tsp", 10628}, {"berlin52.tsp", 7542}, {"brazil58.tsp", 25395}
+    };
+    for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+        TSPLIBInstance* in = load(known[i].file);
+        if (!in) continue;
+        CHECK(solve("bnb-1tree", in->graph->g, known[i].file) == known[i].optimum, "%s", known[i].file);
+        TSPLIBDestroy(&in);
+    }
+}
+
+static void testHeuristics(void) {
+    for (int kind = 0; kind < SPARSE; kind++) // complete graphs only
+        for (unsigned int seed = 1; seed <= 6; seed++) {
+            unsigned int n = 7 + seed;
+            char what[96];
+            snprintf(what, sizeof(what), "%s n=%u seed=%u", KIND_NAMES[kind], n, seed);
+            Graph* g = randomGraph(n, (Kind)kind, seed);
+            double optimum = solve("held-karp", g, what);
+            double slack = 1e-6 * optimum;
+
+            CHECK(LowerBound_MST(g) <= optimum + slack, "%s", what);
+            CHECK(LowerBound_HeldKarp(g) <= optimum + slack, "%s", what);
+
+            double seedCost = solve("nn", g, what);
+            for (unsigned int i = 0; i < NUM_ALGORITHMS; i++) {
+                const char* id = ALGORITHMS[i].id;
+                if (ALGORITHMS[i].isExact || !strcmp(id, "ga")) continue; // ga: a few seconds each; see testRobustness
+                double cost = solve(id, g, what);
+                CHECK(cost >= optimum - slack, "%s on %s: %f beats the optimum %f", id, what, cost, optimum);
+                if (!strcmp(id, "2opt") || !strcmp(id, "oropt") || !strcmp(id, "3opt") || !strcmp(id, "lk"))
+                    CHECK(cost <= seedCost + slack, "%s on %s worsened its seed", id, what);
+                if (!strcmp(id, "christofides") && kind != NON_METRIC)
+                    CHECK(cost <= 1.5 * optimum + (kind == EUCLIDEAN_INT ? n : slack), "%s", what); // rounding may bend the triangle inequality slightly
+            }
+            GraphDestroy(&g);
+        }
+}
+
+// every algorithm on the smallest graphs, where index arithmetic tends to break
+static void testRobustness(void) {
+    for (unsigned int n = 3; n <= 7; n++) {
+        Graph* g = randomGraph(n, EUCLIDEAN_INT, n);
+        double optimum = solve("brute", g, "tiny");
+        for (unsigned int i = 0; i < NUM_ALGORITHMS; i++) {
+            if (!strcmp(ALGORITHMS[i].id, "ga") && n != 5) continue;
+            double cost = solve(ALGORITHMS[i].id, g, "tiny");
+            CHECK(cost >= optimum - 1e-6, "%s n=%u: %f vs %f", ALGORITHMS[i].id, n, cost, optimum);
+            if (ALGORITHMS[i].isExact) CHECK(near(cost, optimum), "%s n=%u", ALGORITHMS[i].id, n);
+        }
+        GraphDestroy(&g);
+    }
+
+    // all cities in the same place
+    Graph* g = GraphCreate(12, 0, 1);
+    for (unsigned int i = 0; i < 12; i++) for (unsigned int j = i + 1; j < 12; j++) GraphAddWeightedEdge(g, i, j, 0.0);
+    CHECK(solve("ils", g, "zero weights") == 0.0, "ils");
+    CHECK(solve("bnb-1tree", g, "zero weights") == 0.0, "bnb-1tree");
+    GraphDestroy(&g);
+
+    // a star has no Hamiltonian cycle
+    g = GraphCreate(6, 0, 1);
+    for (unsigned int i = 1; i < 6; i++) GraphAddWeightedEdge(g, 0, i, 1.0);
+    CHECK(solve("ils", g, "star") == -1.0, "ils");
+    CHECK(solve("bnb-1tree", g, "star") == -1.0, "bnb-1tree");
+    GraphDestroy(&g);
+}
+
+static void testILS(void) {
+    // small enough to know the optimum: with this many kicks ILS must find it
+    for (int kind = 0; kind < SPARSE; kind++)
+        for (unsigned int seed = 1; seed <= 6; seed++) {
+            Graph* g = randomGraph(13, (Kind)kind, seed);
+            double optimum = solve("held-karp", g, KIND_NAMES[kind]);
+            srand(seed);
+            CHECK(near(solve("ils", g, KIND_NAMES[kind]), optimum), "%s seed=%u", KIND_NAMES[kind], seed);
+            GraphDestroy(&g);
+        }
+
+    // larger: within 2% of the published optimum, and never better than it
+    NamedGraph* kroA100 = CreateKroA100Graph();
+    NamedGraph* a280 = CreateA280Graph();
+    for (unsigned int seed = 1; seed <= 3; seed++) {
+        srand(seed);
+        double cost = solve("ils", kroA100->g, "kroA100");
+        CHECK(cost >= 21282 && cost <= 1.02 * 21282, "kroA100 seed=%u: %f", seed, cost);
+        cost = solve("ils", a280->g, "a280");
+        CHECK(cost >= 2579 && cost <= 1.02 * 2579, "a280 seed=%u: %f", seed, cost);
+    }
+
+    // same seed, same tour
+    srand(7);
+    Tour* a = IteratedLocalSearch_FindTour(kroA100->g);
+    srand(7);
+    Tour* b = IteratedLocalSearch_FindTour(kroA100->g);
+    CHECK(a && b && !memcmp(a->path, b->path, 101 * sizeof(unsigned int)), "not reproducible");
+    TourDestroy(&a); TourDestroy(&b);
+    NamedGraphDestroy(&kroA100); NamedGraphDestroy(&a280);
+}
+
+static TSPLIBInstance* parseText(const char* text) {
+    char path[] = "/tmp/tsp_test_XXXXXX";
+    int fd = mkstemp(path);
+    if (fd < 0) { CHECK(0, "mkstemp"); return NULL; }
+    FILE* f = fdopen(fd, "w");
+    fputs(text, f);
+    fclose(f);
+    TSPLIBInstance* in = TSPLIBRead(path);
+    unlink(path);
+    return in;
+}
+
+static void expectMatrix(const char* format, const char* numbers) {
+    char text[512];
+    snprintf(text, sizeof(text), "NAME: t\nTYPE: TSP\nDIMENSION: 4\nEDGE_WEIGHT_TYPE: EXPLICIT\nEDGE_WEIGHT_FORMAT: %s\nEDGE_WEIGHT_SECTION\n%s\nEOF\n", format, numbers);
+    TSPLIBInstance* in = parseText(text);
+    CHECK(in != NULL, "%s", format);
+    if (!in) return;
+    static const double expected[4][4] = { {0, 1, 2, 3}, {1, 0, 4, 5}, {2, 4, 0, 6}, {3, 5, 6, 0} };
+    for (unsigned int i = 0; i < 4; i++)
+        for (unsigned int j = 0; j < 4; j++)
+            if (i != j) CHECK(GetEdgeWeight(in->graph->g, i, j) == expected[i][j], "%s (%u,%u)", format, i, j);
+    TSPLIBDestroy(&in);
+}
+
+static void expectDistance(const char* type, double expected) {
+    char text[512];
+    snprintf(text, sizeof(text), "NAME : t\r\nTYPE : TSP\r\nDIMENSION : 3\r\nEDGE_WEIGHT_TYPE : %s\r\nNODE_COORD_SECTION\r\n1 0 0\r\n2 3.2 4.1\r\n3 1e1 0\r\nEOF\r\n", type);
+    TSPLIBInstance* in = parseText(text);
+    CHECK(in != NULL, "%s", type);
+    if (!in) return;
+    CHECK(GetEdgeWeight(in->graph->g, 0, 1) == expected, "%s: %f", type, GetEdgeWeight(in->graph->g, 0, 1));
+    CHECK(in->x && in->x[2] == 10.0, "%s", type);
+    TSPLIBDestroy(&in);
+}
+
+static void testParser(void) {
+    expectMatrix("FULL_MATRIX", "0 1 2 3\n1 0 4 5\n2 4 0 6\n3 5 6 0");
+    expectMatrix("UPPER_ROW", "1 2 3 4 5 6");
+    expectMatrix("LOWER_ROW", "1 2 4 3 5 6");
+    expectMatrix("UPPER_DIAG_ROW", "0 1 2 3 0 4 5 0 6 0");
+    expectMatrix("LOWER_DIAG_ROW", "0 1 0 2 4 0\n3 5 6 0");
+
+    expectDistance("EUC_2D", 5);  // 5.201
+    expectDistance("CEIL_2D", 6);
+    expectDistance("MAN_2D", 7);  // 7.3
+    expectDistance("MAX_2D", 4);
+    expectDistance("ATT", 2);     // sqrt(27.05 / 10) = 1.64
+
+    // GEO, ATT and the real files are covered by their published optima in testExact
+
+#define HEAD "NAME: t\nTYPE: TSP\nDIMENSION: 3\nEDGE_WEIGHT_TYPE: EUC_2D\n"
+#define MATRIX "NAME: t\nTYPE: TSP\nDIMENSION: 3\nEDGE_WEIGHT_TYPE: EXPLICIT\nEDGE_WEIGHT_FORMAT: "
+    static const char* const malformed[] = {
+        "", "garbage\n", HEAD, HEAD "NODE_COORD_SECTION\n1 0 0\n2 1 1\nEOF\n",               // truncated
+        HEAD "NODE_COORD_SECTION\n1 0 0\n2 1 1\n2 2 2\nEOF\n",                               // duplicate id
+        HEAD "NODE_COORD_SECTION\n1 0 0\n2 1 1\n4 2 2\nEOF\n",                               // id out of range
+        HEAD "NODE_COORD_SECTION\n1 0 0\n2 nan 1\n3 2 2\nEOF\n",
+        HEAD "NODE_COORD_SECTION\n1 0 0\n2 1 1\n3 2 2\nNODE_COORD_SECTION\n1 0 0\n2 1 1\n3 2 2\nEOF\n",
+        "NODE_COORD_SECTION\n1 0 0\n",                                                       // before DIMENSION
+        "DIMENSION: -5\n", "DIMENSION: 99999999\n", "DIMENSION: 3\nDIMENSION: 9\n",
+        "TYPE: ATSP\n", "TYPE: TSP\nDIMENSION: 3\nEDGE_WEIGHT_TYPE: XRAY1\n",
+        MATRIX "FULL_MATRIX\nEDGE_WEIGHT_SECTION\n0 1 2\n9 0 3\n2 3 0\nEOF\n",               // asymmetric
+        MATRIX "UPPER_ROW\nEDGE_WEIGHT_SECTION\n1 -2 3\nEOF\n",
+        MATRIX "UPPER_ROW\nEDGE_WEIGHT_SECTION\n1 2\nEOF\n",
+        HEAD "CAPACITY: 5\nNODE_COORD_SECTION\n1 0 0\n2 1 1\n3 2 2\nEOF\n",                  // capacity without demands
+    };
+    for (size_t i = 0; i < sizeof(malformed) / sizeof(malformed[0]); i++) {
+        TSPLIBInstance* in = parseText(malformed[i]);
+        CHECK(in == NULL, "malformed file %zu was accepted", i);
+        TSPLIBDestroy(&in);
+    }
+    CHECK(TSPLIBRead("instances/does-not-exist.tsp") == NULL, "missing file");
+}
+
+// optimal CVRP cost by dynamic programming over customer subsets
+static double bruteForceCVRP(const CVRPInstance* in) {
+    unsigned int n = GraphGetNumVertices(in->g), m = n - 1; // depot must be 0
+    size_t sets = (size_t)1 << m;
+    double* path = malloc(sets * m * sizeof(double)); // cheapest depot -> ... -> last over exactly this set
+    double* route = malloc(sets * sizeof(double));
+    double* best = malloc(sets * sizeof(double));
+    best[0] = 0.0;
+    for (size_t set = 1; set < sets; set++) {
+        unsigned int load = 0;
+        route[set] = DBL_MAX;
+        for (unsigned int last = 0; last < m; last++) {
+            double* p = &path[set * m + last];
+            *p = DBL_MAX;
+            if (!(set >> last & 1)) continue;
+            load += in->demand[last + 1];
+            size_t rest = set & ~((size_t)1 << last);
+            if (!rest) *p = GetEdgeWeight(in->g, 0, last + 1);
+            for (unsigned int k = 0; k < m; k++)
+                if (rest >> k & 1) *p = fmin(*p, path[rest * m + k] + GetEdgeWeight(in->g, k + 1, last + 1));
+            route[set] = fmin(route[set], *p + GetEdgeWeight(in->g, last + 1, 0));
+        }
+        if (load > in->capacity) route[set] = DBL_MAX;
+        best[set] = DBL_MAX;
+        for (size_t sub = set; sub; sub = (sub - 1) & set)
+            if (route[sub] != DBL_MAX && best[set ^ sub] != DBL_MAX) best[set] = fmin(best[set], route[sub] + best[set ^ sub]);
+    }
+    double result = best[sets - 1];
+    free(path); free(route); free(best);
+    return result;
+}
+
+static void testCVRP(void) {
+    for (unsigned int seed = 1; seed <= 10; seed++) {
+        unsigned int n = 2 + seed % 9;
+        Graph* g = randomGraph(n, EUCLIDEAN_REAL, seed);
+        unsigned int demand[16];
+        for (unsigned int i = 0; i < n; i++) demand[i] = 1 + rand() % 10;
+        CVRPInstance in = { g, demand, 10 + seed, 0 };
+        double optimum = bruteForceCVRP(&in);
+        CVRPSolution* savings = CVRP_ClarkeWright(&in);
+        CVRPSolution* rr = CVRP_RuinRecreate(&in, 20000);
+        CHECK(CVRPSolutionInvariant(&in, savings) && savings->cost >= optimum - 1e-6, "savings seed=%u", seed);
+        CHECK(CVRPSolutionInvariant(&in, rr) && near(rr->cost, optimum), "ruin & recreate seed=%u: %f, optimum %f", seed, rr ? rr->cost : -1, optimum);
+        CVRPSolutionDestroy(&savings); CVRPSolutionDestroy(&rr);
+
+        demand[n - 1] = in.capacity + 1; // cannot be served
+        CHECK(CVRP_ClarkeWright(&in) == NULL && CVRP_RuinRecreate(&in, 10) == NULL, "overweight customer accepted");
+        GraphDestroy(&g);
+    }
+
+    static const struct { const char* file; double optimum; } known[] = { {"E-n22-k4.vrp", 375}, {"A-n32-k5.vrp", 784} };
+    for (size_t i = 0; i < 2; i++) {
+        TSPLIBInstance* inst = load(known[i].file);
+        if (!inst) continue;
+        CHECK(inst->demand && inst->capacity && inst->depot == 0, "%s", known[i].file);
+        CVRPInstance in = { inst->graph->g, inst->demand, inst->capacity, inst->depot };
+        srand(1);
+        CVRPSolution* s = CVRP_RuinRecreate(&in, CVRP_ITERATIONS);
+        CHECK(CVRPSolutionInvariant(&in, s) && s->cost >= known[i].optimum && s->cost <= 1.02 * known[i].optimum, "%s: %f", known[i].file, s ? s->cost : -1);
+        CVRPSolutionDestroy(&s);
+        TSPLIBDestroy(&inst);
+    }
+}
+
+// runs the command line tool; returns its exit status and captures stdout
+static int runCli(const char* args, char* out, size_t size) {
+    const char* binary = getenv("TSP_BIN");
+    char command[512];
+    snprintf(command, sizeof(command), "%s %s 2>/dev/null", binary ? binary : "./TSP", args);
+    FILE* p = popen(command, "r");
+    if (!p) return -1;
+    size_t len = fread(out, 1, size - 1, p);
+    out[len] = '\0';
+    int status = pclose(p);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+static void testCli(void) {
+    char out[8192], again[8192];
+    // 2opt prints progress to stdout, which must not leak into the CSV
+    CHECK(runCli("-f instances/gr17.tsp -a 2opt,ils,bnb-1tree -r 3 -s 5 --csv", out, sizeof(out)) == 0, "csv run");
+    unsigned int lines = 0;
+    for (const char* c = out; *c; c++) lines += *c == '\n';
+    CHECK(lines == 1 + 1 + 1 + 3, "%u lines:\n%s", lines, out);
+    CHECK(!strncmp(out, "instance,n,algorithm,run,seed,cost,gap_percent,seconds\ngr17,17,bnb-1tree,0,5,2085.000000,0.000,", 95), "%s", out);
+    CHECK(strstr(out, "gr17,17,ils,2,7,") != NULL, "%s", out);
+
+    // same seed: same everything but the time, which is the last column
+    CHECK(runCli("-n 60 -a sa,grasp,ils -s 3 --csv", out, sizeof(out)) == 0 && runCli("-n 60 -a sa,grasp,ils -s 3 --csv", again, sizeof(again)) == 0, "random run");
+    char* saveA;
+    char* saveB;
+    strtok_r(out, "\n", &saveA); // skip the header
+    strtok_r(again, "\n", &saveB);
+    char* a = strtok_r(NULL, "\n", &saveA);
+    char* b = strtok_r(NULL, "\n", &saveB);
+    unsigned int rows = 0;
+    for (; a && b; a = strtok_r(NULL, "\n", &saveA), b = strtok_r(NULL, "\n", &saveB), rows++) {
+        *strrchr(a, ',') = '\0'; *strrchr(b, ',') = '\0';
+        CHECK(!strcmp(a, b), "'%s' vs '%s'", a, b);
+    }
+    CHECK(rows == 3, "%u rows", rows);
+
+    CHECK(runCli("-f instances/E-n22-k4.vrp -o 375", out, sizeof(out)) == 0 && strstr(out, "Best solution: 375.00 with 4 routes"), "%s", out);
+    CHECK(runCli("--help", out, sizeof(out)) == 0 && runCli("--list", out, sizeof(out)) == 0, "help");
+
+    static const char* const bad[] = { "", "-n 2", "-n x", "-n 10 -f instances/gr17.tsp", "-n 10 -a nope", "-n 10 -r 0", "-n 10 -s -1", "-n 10 -o 0", "-n 10 extra", "-f nope.tsp", "-f README.md" };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        int status = runCli(bad[i], out, sizeof(out));
+        CHECK(status == 1 || status == 2, "'%s' exited with %d", bad[i], status);
+    }
+}
+
+int main(int argc, char* argv[]) {
+    static const struct { const char* name; void (*run)(void); } groups[] = {
+        {"parser", testParser}, {"exact", testExact}, {"heuristics", testHeuristics}, {"robustness", testRobustness},
+        {"ils", testILS}, {"cvrp", testCVRP}, {"cli", testCli}
+    };
+    for (size_t i = 0; argc == 2 && i < sizeof(groups) / sizeof(groups[0]); i++) {
+        if (strcmp(groups[i].name, argv[1]) != 0) continue;
+        if (!freopen("/dev/null", "w", stdout)) return 2;
+        groups[i].run();
+        fprintf(stderr, "%-11s %5d checks, %d failed\n", argv[1], checks, failures);
+        return failures ? 1 : 0;
+    }
+    fprintf(stderr, "usage: %s parser|exact|heuristics|robustness|ils|cvrp|cli\n", argv[0]);
+    return 2;
+}

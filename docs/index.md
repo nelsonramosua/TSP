@@ -15,6 +15,7 @@ An educational implementation of **algorithms** to solve the Traveling Salesman 
 
 ## Links
 
+- **[Interactive demo]({{ "/demo/" | relative_url }})**: place cities and watch the algorithms run in your browser
 - [GitHub Repository](https://github.com/nelsonramosua/TSP)
 - [README]({{ "/README.html" | relative_url }})
 - [Architecture]({{ "/ARCHITECTURE.html" | relative_url }})
@@ -32,6 +33,7 @@ An educational implementation of **algorithms** to solve the Traveling Salesman 
 | Exhaustive Search | Exact | O(N!) |
 | Exhaustive Search with Pruning | Exact | O(N!) |
 | Branch & Bound | Exact | O(N!) worst case |
+| Branch & Bound (1-tree) | Exact | exponential, O(N²) per bound |
 | Held-Karp | Exact | O(N² × 2^N) |
 | Nearest Neighbour | Heuristic | O(N²) |
 | Greedy | Heuristic | O(N² × log N) |
@@ -48,9 +50,10 @@ An educational implementation of **algorithms** to solve the Traveling Salesman 
 | Genetic Algorithm | Meta-heuristic | O(N² × gen × pop) |
 | Tabu Search | Meta-heuristic | O(N² × iterations) |
 | GRASP | Meta-heuristic | O(iterations × (N² + 2-Opt)) |
+| Iterated Local Search | Meta-heuristic | O(N) per kick |
 | ISPO | Meta-heuristic | O(particles × iterations × N²) |
 
-Plus two lower bound utilities: **MST Lower Bound** and **Held-Karp Lagrangian Relaxation**.
+Plus two lower bound utilities: **MST Lower Bound** and **Held-Karp Lagrangian Relaxation**, and a solver for the **capacitated vehicle routing problem** (CVRP).
 
 ---
 
@@ -61,6 +64,7 @@ git clone https://github.com/nelsonramosua/TSP
 cd TSP
 make
 ./TSP_COMPARISON 3    # run first 3 graphs
+./TSP -f instances/berlin52.tsp -a lk,ils    # chosen algorithms on a TSPLIB file
 ```
 
 Or with Docker:

@@ -16,7 +16,7 @@ EXACT_DIR = $(SRC_DIR)/exact
 
 BUILD_DIR = builds
 
-C_SRCS = $(GRAPH_DIR)/Graph.c \
+LIB_SRCS = $(GRAPH_DIR)/Graph.c \
          $(GRAPH_DIR)/SortedList.c \
          $(GRAPH_DIR)/NamedGraph.c \
          $(GRAPH_DIR)/HashMap.c \
@@ -24,12 +24,14 @@ C_SRCS = $(GRAPH_DIR)/Graph.c \
          $(GRAPH_DIR)/NeighbourList.c \
          $(GRAPH_DIR)/DistanceMatrix.c \
          $(GRAPH_DIR)/Trace.c \
+         $(GRAPH_DIR)/TSPLIB.c \
          $(MST_DIR)/Prim_MST.c \
          $(LOWER_BOUNDS_DIR)/LowerBound_MST.c \
          $(LOWER_BOUNDS_DIR)/LowerBound_HeldKarp.c \
          $(EXACT_DIR)/ExhaustiveSearch.c \
          $(EXACT_DIR)/ExhaustiveSearchPruning.c \
          $(EXACT_DIR)/BranchAndBound.c \
+         $(EXACT_DIR)/BranchAndBoundOneTree.c \
          $(EXACT_DIR)/HeldKarp.c \
          $(HEUR_DIR)/NearestNeighbour.c \
          $(HEUR_DIR)/Greedy.c \
@@ -45,32 +47,48 @@ C_SRCS = $(GRAPH_DIR)/Graph.c \
          $(META_DIR)/TabuSearch.c \
          $(META_DIR)/GRASP.c \
          $(META_DIR)/ISPO.c \
+         $(META_DIR)/IteratedLocalSearch.c \
          $(META_DIR)/SimulatedAnnealing.c \
          $(META_DIR)/AntColony.c \
          $(META_DIR)/GeneticAlgorithm.c \
+         $(SRC_DIR)/vrp/CVRP.c \
+         AlgorithmRegistry.c \
          GraphFactory.c \
-         Tour.c \
-         TSPTest.c
+         Tour.c
 
-C_OBJS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(C_SRCS))
+LIB_OBJS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(LIB_SRCS))
 
 TSP_COMPARISON = TSP_COMPARISON
+TSP_CLI = TSP
+TESTS = $(BUILD_DIR)/tests/run_tests
 
 # Build targets
 
-all: $(TSP_COMPARISON)
+all: $(TSP_COMPARISON) $(TSP_CLI)
 
-$(TSP_COMPARISON): $(C_OBJS)
-	$(CC) $^ -o $@ $(LDFLAGS)
+$(TSP_COMPARISON): $(LIB_OBJS) $(BUILD_DIR)/TSPTest.o
+	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
+
+$(TSP_CLI): $(LIB_OBJS) $(BUILD_DIR)/TSP.o
+	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
+
+$(TESTS): $(LIB_OBJS) $(BUILD_DIR)/tests/run_tests.o
+	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
 $(BUILD_DIR)/%.o: %.c | $(BUILD_DIR)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
 
-rebuild: clean all
+# rebuild objects when a header they include changes
+-include $(shell find $(BUILD_DIR) -name '*.d' 2>/dev/null)
+
+# `make rebuild -j` must not clean and build at the same time
+rebuild:
+	$(MAKE) clean
+	$(MAKE) all
 
 # Run targets
 
@@ -79,9 +97,25 @@ run: $(TSP_COMPARISON)
 
 runvc: 
 	$(MAKE) clean
-	$(MAKE) CFLAGS="$(CFLAGS_VALGRIND)" $(TARGET)
-	valgrind --leak-check=full --show-leak-kinds=all -s ./$(TARGET) $(N)
+	$(MAKE) CFLAGS="$(CFLAGS_VALGRIND)" $(TSP_COMPARISON)
+	valgrind --leak-check=full --show-leak-kinds=all -s ./$(TSP_COMPARISON) $(N)
 	$(MAKE) clean
+
+# Test targets
+# Each group is a separate process, so `make -j test` runs them in parallel.
+
+TEST_GROUPS = parser exact heuristics robustness ils cvrp cli
+TEST_TARGETS = $(addprefix test-,$(TEST_GROUPS))
+
+test: $(TEST_TARGETS)
+	@echo "All test groups passed."
+
+$(TEST_TARGETS): test-%: $(TESTS) $(TSP_CLI)
+	@TSP_BIN=./$(TSP_CLI) $(TESTS) $*
+
+# Same tests under AddressSanitizer + UBSan, in their own build directory
+test-sanitize:
+	$(MAKE) test BUILD_DIR=builds/sanitize TSP_CLI=builds/sanitize/TSP CFLAGS="-Wall -Wextra -g -O1 -Iheaders -fsanitize=address,undefined -fno-sanitize-recover=all"
 
 # Utility targets
 
@@ -118,8 +152,22 @@ codeql:
 gifs:
 	@bash tools/make_gifs.sh
 
+# Web demo (docs/demo): the algorithms as WebAssembly. Any clang with a WASI libc works; the easiest to get is `pip install ziglang`.
+WASM_CC = python3 -m ziglang cc -target wasm32-wasi
+WASM = docs/demo/tsp.wasm
+
+wasm: $(WASM)
+
+$(WASM): web/tsp_wasm.c $(LIB_SRCS) $(wildcard headers/*.h) TravelingSalesmanProblem.h
+	$(WASM_CC) -mexec-model=reactor -O2 -s -Iheaders $(filter %.c,$^) -o $@
+
+# The page must be served over HTTP: browsers do not load WebAssembly from file://
+demo: $(WASM)
+	@echo "Open http://localhost:8000/demo/"
+	python3 -m http.server 8000 --bind 127.0.0.1 --directory docs
+
 clean:
-	rm -rf $(BUILD_DIR) $(TSP_COMPARISON) $(CODEQL_DB) $(CODEQL_SARIF)
+	rm -rf $(BUILD_DIR) $(TSP_COMPARISON) $(TSP_CLI) $(CODEQL_DB) $(CODEQL_SARIF) $(WASM)
 
 loc:
 	@echo "Lines of code (C/H source files):"
@@ -132,7 +180,7 @@ help:
 	@echo "========================================"
 	@echo ""
 	@echo "Build targets:"
-	@echo "  make              - Build TSP_COMPARISON binary"
+	@echo "  make              - Build TSP_COMPARISON and the TSP command line tool"
 	@echo "  make rebuild      - Clean then build"
 	@echo "  make clean        - Remove build directory and binary"
 	@echo ""
@@ -142,9 +190,18 @@ help:
 	@echo "  make runvc        - Build (no -march=native), run with Valgrind, clean"
 	@echo "  make runvc N=1    - Valgrind on 1 graph (fast, recommended)"
 	@echo ""
+	@echo "Test targets:"
+	@echo "  make -j test      - Run the automated tests (groups: $(TEST_GROUPS))"
+	@echo "  make test-exact   - Run one group"
+	@echo "  make -j test-sanitize - Same tests with AddressSanitizer and UBSan"
+	@echo ""
 	@echo "Analysis targets:"
 	@echo "  make codeql       - Check CodeQL CLI, build a DB and run security-and-quality"
 	@echo "  make codeql CODEQL=/path/to/codeql - Use a CodeQL CLI not on PATH"
+	@echo ""
+	@echo "Web demo targets:"
+	@echo "  make wasm         - Compile the algorithms to WebAssembly (needs: pip install ziglang)"
+	@echo "  make demo         - Same, then serve the demo on http://localhost:8000/demo/"
 	@echo ""
 	@echo "Info targets:"
 	@echo "  make loc          - Line count per source file"
@@ -154,4 +211,4 @@ help:
 	@echo "  make clean        - Remove build directory, the binary and the local CodeQL database and SARIF"
 	@echo ""
 
-.PHONY: all run runvc clean rebuild loc help codeql gifs
+.PHONY: all run runvc clean rebuild loc help codeql gifs wasm demo test test-sanitize $(TEST_TARGETS)

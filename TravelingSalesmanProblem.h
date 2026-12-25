@@ -49,6 +49,7 @@ double LowerBound_HeldKarp(const Graph* g);
 Tour* ExhaustiveSearch_FindTour(const Graph* g);
 Tour* ExhaustiveSearchPruning_FindTour(const Graph* g);
 Tour* BranchAndBound_FindTour(const Graph* g);
+Tour* BranchAndBoundOneTree_FindTour(const Graph* g);
 
 Tour* HeldKarp_FindTour(const Graph* g);
 
@@ -73,8 +74,6 @@ Tour* GeneticAlgorithm_FindTour(const Graph* g);
 Tour* TabuSearch_FindTour(const Graph* g);
 Tour* GRASP_FindTour(const Graph* g);
 Tour* ISPO_FindTour(const Graph* g);
-
-// In the future, it could be interesting implementing ISPO:
-// https://www.researchgate.net/publication/271285365_ISPO_A_New_Way_to_Solve_Traveling_Salesman_Problem
+Tour* IteratedLocalSearch_FindTour(const Graph* g);
 
 #endif // _TRAVELING_SALESMAN_PROBLEM_H_

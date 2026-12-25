@@ -19,6 +19,7 @@
 // https://tsp-basics.blogspot.com/2017/03/3-opt.html
 
 #include "../../TravelingSalesmanProblem.h"
+#include "../../headers/Metaheuristics.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,7 +69,7 @@ Tour* ThreeOpt_ImproveTour(const Graph* g, Tour* initialTour) {
                     cand[8] = GetEdgeWeight(g, A, E) + GetEdgeWeight(g, D, C) + GetEdgeWeight(g, B, F);       // rev seg2, rev seg1
 
                     int bestCase = 0;
-                    double bestDelta = -DBL_EPSILON; // only strict improvements
+                    double bestDelta = -LS_EPS; // only strict improvements
                     for (int c = 2; c <= 8; c++) {
                         double delta = cand[c] - removed;
                         if (delta < bestDelta) { bestDelta = delta; bestCase = c; }

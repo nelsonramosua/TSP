@@ -42,6 +42,13 @@ jobs:
     - name: Run quick smoke test (3 graphs)
       run: ./TSP_COMPARISON 3
 
+    - name: Run automated tests
+      run: make -j4 test
+
+    - name: Run automated tests (AddressSanitizer + UBSan)
+      if: runner.os == 'Linux'
+      run: make -j4 test-sanitize
+
     - name: Build with -Werror (zero-warning policy)
       run: |
         make clean
@@ -85,25 +92,24 @@ jobs:
     - name: Build without -march=native (required for Valgrind on CI)
       run: make CFLAGS="-Wall -Wextra -g -O1 -Iheaders"
 
-    - name: Valgrind — 1 graph (leak check)
+    - name: Valgrind — comparison driver (2 graphs)
       run: |
-        timeout 120 valgrind \
+        timeout 300 valgrind \
           --leak-check=full \
           --show-leak-kinds=all \
           --track-origins=yes \
           --error-exitcode=1 \
-          -s \
-          ./TSP_COMPARISON 1 \
-        || echo "Valgrind completed — check output above"
+          ./TSP_COMPARISON 2 42 > /dev/null
 
-    - name: Valgrind — 2 graphs (extended)
+    - name: Valgrind — command line tool
       run: |
-        timeout 180 valgrind \
-          --leak-check=full \
-          --show-leak-kinds=all \
-          --error-exitcode=1 \
-          ./TSP_COMPARISON 2 2>&1 | tail -30
-      continue-on-error: true
+        for args in "-f instances/gr17.tsp -a 2opt,lk,ils,bnb-1tree" "-f instances/E-n22-k4.vrp"; do
+          timeout 300 valgrind \
+            --leak-check=full \
+            --show-leak-kinds=all \
+            --error-exitcode=1 \
+            ./TSP $args > /dev/null
+        done
 
   # ──────────────────────────────────────────────
   # 3. Static analysis

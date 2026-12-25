@@ -250,7 +250,7 @@ Tour* LinKernighan_FindTour(const Graph* g);   // <-- add here
 ### 3. Add to `Makefile`
 
 ```makefile
-C_SRCS = ... \
+LIB_SRCS = ... \
          $(HEUR_DIR)/LinKernighan.c \   # <-- add here
          ...
 ```
@@ -269,6 +269,13 @@ static Tour* LinKernighan_Adapter(const Graph* g, void* unused) {
 // In algorithms[] array
 { LinKernighan_Adapter, "Lin-Kernighan", 150, NULL },
 //                                        ^ max N before skipping
+```
+
+Then add one line to `AlgorithmRegistry.c`, which exposes it to the `TSP` command line tool, the automated tests and the web demo:
+
+```c
+// id    name             exact rand  max  function
+{"lk",   "Lin-Kernighan",    0, 0,    0, LinKernighan_FindTour},
 ```
 
 ### 5. Update `README.md`
@@ -333,12 +340,14 @@ static GraphTestCase testCases[] = {
 |---|---|
 | Builds cleanly | `make` |
 | Zero-warning build | `make CFLAGS="-Wall -Wextra -Werror -O3 -Iheaders"` |
+| Automated tests | `make -j test` |
+| Automated tests with ASan + UBSan | `make -j test-sanitize` |
 | Smoke test | `./TSP_COMPARISON 3` |
 | Valgrind (1 graph) | `make runvc N=1` |
 | CodeQL (security & quality) | `make codeql` (needs the CodeQL CLI bundle) |
 | Run all graphs | `./TSP_COMPARISON` |
 
-There is no formal unit test binary for this project (TSPTest.c is the integration test driver). When adding a new algorithm, verify manually that:
+The automated tests (`tests/run_tests.c`) pick up every algorithm in `AlgorithmRegistry.c` and check that its tours are valid, that the reported cost is the real one and that it never beats the optimum. `TSPTest.c` is the comparison driver. When adding a new algorithm, also verify manually that:
 - It produces a valid tour (all vertices visited exactly once - `TourInvariant` asserts this).
 - The cost is plausible relative to other algorithms on the same graph.
 - It does not crash on any of the predefined graphs.

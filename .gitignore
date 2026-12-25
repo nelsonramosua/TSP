@@ -2,9 +2,15 @@
 builds/
 *.o
 TSP_COMPARISON
+/TSP
+
+# Built by `make wasm` (and by the Pages workflow)
+docs/demo/tsp.wasm
 
 # Generated graph outputs
 graphs/*.png
+results.csv
+results.png
 
 # Editor and OS files
 # You can add yours here

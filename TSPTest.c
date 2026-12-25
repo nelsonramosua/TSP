@@ -9,9 +9,13 @@
 #include "TravelingSalesmanProblem.h"
 #include "headers/GraphFactory.h"
 #include "headers/TSPTest.h"
+#include "headers/Timer.h"
 
 int main(int argc, char* argv[]) {
-    srand(time(NULL));
+    // ./TSP_COMPARISON [count] [seed]: the seed is printed, so that any run can be repeated.
+    unsigned int seed = argc > 2 ? (unsigned int)strtoul(argv[2], NULL, 10) : (unsigned int)time(NULL);
+    srand(seed);
+    printf("Seed: %u\n", seed);
 
     GraphTestCase tests[] = {
         {CreateGraphAula, "Graph Aula", -1},
@@ -100,6 +104,10 @@ static void runTSPAlgorithms(NamedGraph* namedGraph, const char* graphName, doub
     // 0.7. Branch & Bound (exact; lower-bound pruning). Gated small — worst case still exponential.
     executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
         .tspFun = BranchAndBound_Adapter, .name = "Branch & Bound", .maxVertices = 15, .extra = NULL });
+
+    // 0.8. Branch & Bound on 1-tree bounds (exact)
+    executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
+        .tspFun = BranchAndBoundOneTree_Adapter, .name = "Branch & Bound (1-tree)", .maxVertices = 70, .extra = NULL });
 
     // 1. Held-Karp (only for GraphGetNumVertices(ng->g) <= 20)
     printf("\n[Held-Karp]\n");
@@ -192,6 +200,10 @@ static void runTSPAlgorithms(NamedGraph* namedGraph, const char* graphName, doub
     executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
         .tspFun = ISPO_Adapter, .name = "ISPO", .maxVertices = 100, .extra = NULL });
 
+    // 8.9. Iterated Local Search (2-Opt + Or-Opt, kicked by double bridges)
+    executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
+        .tspFun = IteratedLocalSearch_Adapter, .name = "Iterated Local Search", .maxVertices = 0, .extra = NULL });
+
     // 9. Genetic Algorithm
     executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
         .tspFun = GeneticAlgorithm_Adapter, .name = "Genetic Algorithm Optimization", .maxVertices = 55, .extra = NULL });
@@ -208,11 +220,14 @@ static void executeDisplay(NamedGraph* namedGraph, unsigned int numVertices, TSP
         return;
     }
 
+    double start = TimerNow();
     Tour* tour = algorithm.tspFun(namedGraph->g, algorithm.extra);
+    double seconds = TimerNow() - start;
     if (!tour) return;
 
     TourMapCityNames(tour, namedGraph);
     TourInvariant(tour, numVertices);
     TourDisplay(tour);
+    printf("  Time: %.4f s\n", seconds);
     TourDestroy(&tour);
 }

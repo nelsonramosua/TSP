@@ -34,6 +34,10 @@
 // Configuration for neighbour-list local search (2-Opt / Or-Opt)
 #define LS_NEIGHBOURS 16  // candidate-list size per vertex; for N <= LS_NEIGHBOURS+1 the list is the whole graph, so the search is a full (unrestricted) 2-Opt / Or-Opt.
 
+// Smallest gain that counts as an improvement (2-Opt, 3-Opt, GRASP, ISPO). It must be well above the rounding error of summing edge weights:
+// with DBL_EPSILON here, noise passed for progress and 3-Opt could cycle forever on non-integer weights.
+#define LS_EPS 1e-9
+
 // Configuration for Lin-Kernighan (LK)
 #define LK_NEIGHBOURS 10  // candidate-list size per vertex
 #define LK_MAX_DEPTH  6   // maximum chain length
@@ -46,6 +50,12 @@
 // Configuration for GRASP (Greedy Randomized Adaptive Search Procedure)
 #define GRASP_ITERATIONS 50    // # of randomized-greedy construction + 2-Opt restarts
 #define GRASP_ALPHA 0.3        // restricted-candidate-list greediness: 0 = pure greedy, 1 = fully random
+
+// Configuration for Iterated Local Search (ILS)
+#define ILS_MULTIPLIER 300     // # kicks = ILS_MULTIPLIER * numVertices
+#define ILS_NEIGHBOURS 10      // candidate-list size per vertex
+#define ILS_KICK_LENGTH 50     // longest stretch of tour a kick moves
+#define ILS_EPS 1e-9
 
 // Configuration for ISPO (discrete PSO with "mobile operators" + SA neighbourhood; Wang, Mu & Zhu 2013)
 #define ISPO_PARTICLES 40      // swarm size (paper: 40)

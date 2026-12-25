@@ -84,7 +84,7 @@ Tour* TwoOpt_ImproveTour(const Graph* g, Tour* initialTour) {
                     if (dC3C4 == DBL_MAX || dC1C3 == DBL_MAX || dC2C4 == DBL_MAX) continue;
 
                     double gain = (dC1C2 + dC3C4) - (dC1C3 + dC2C4);
-                    if (gain > DBL_EPSILON) {
+                    if (gain > LS_EPS) {
                         // reverse the segment between the two edges (never wraps: lo >= 1)
                         unsigned int lo = (i < j ? i : j) + 1;
                         unsigned int hi = (i < j ? j : i);

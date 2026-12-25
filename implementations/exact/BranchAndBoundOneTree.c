@@ -1,0 +1,341 @@
+// BranchAndBoundOneTree.c - Solves TSP exactly via Branch & Bound on Held-Karp 1-tree bounds.
+//
+// Worst case exponential, O(N^2) per 1-tree; in practice it proves optimality for instances far beyond BranchAndBound.c.
+//
+// Nelson Ramos, 124921.
+//
+// December, 2026.
+//
+// You may freely use and change this code, it has no warranty, and it is not necessary to give me credit.
+
+// BranchAndBound.c extends a path city by city, and bounds the rest by each city's cheapest edge -- a weak bound.
+// Here a node of the search tree is instead a set of edges forced IN and forced OUT of the tour, and the bound is a minimum *1-tree*: a spanning tree over all cities but the root, plus the root's two cheapest edges.
+// Every tour is a 1-tree, so the cheapest 1-tree can never cost more than the best tour.
+//
+// Held & Karp's trick makes that bound very tight: give each city v a multiplier pi[v] and use the weights w(i,j) + pi[i] + pi[j].
+// A tour has degree 2 everywhere, so its cost shifts by exactly 2*sum(pi) whatever pi is -- but the cheapest 1-tree changes.
+// Raising pi where the tree has degree > 2 and lowering it at the leaves (subgradient ascent) pushes the 1-tree towards a tour and the bound up.
+//
+// If the 1-tree becomes a tour, the node is solved. Otherwise some city has degree >= 3, and we branch on two of its free tree edges e1, e2:
+//     { e1 out }    { e1 in, e2 out }    { e1 in, e2 in }
+// which are disjoint and cover every tour. Forcing edges propagates: a city with two edges in loses all others, and one with only two left must use both.
+
+// Resources used:
+// Held & Karp, "The Traveling-Salesman Problem and Minimum Spanning Trees: Part II" (1971).
+// Volgenant & Jonker, "A branch and bound algorithm for the symmetric traveling salesman problem based on the 1-tree relaxation" (1982).
+
+#include "../../TravelingSalesmanProblem.h"
+#include "../../headers/DistanceMatrix.h"
+#include "../../headers/Trace.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define ROOT 0
+#define FREE 0
+#define IN 1
+#define OUT 2
+#define NO_EDGE 1e300           // selection key of a forbidden edge
+#define ROOT_ITERATIONS 1000    // subgradient steps at the first node, which starts from pi = 0...
+#define NODE_ITERATIONS 40      // ...and at the others, which start from their parent's pi
+
+typedef struct {
+    unsigned int n;
+    const double* D;
+    double* key;                // n*n: D, shifted down by a big constant for IN edges, NO_EDGE for OUT ones (drives the tree's edge choices)
+    unsigned char* state;       // n*n: FREE / IN / OUT
+    double inBonus;             // that big constant
+    unsigned int* degIn;        // edges forced IN at each city
+    unsigned int* degAvail;     // edges not forced OUT at each city
+    unsigned int totalIn;
+
+    unsigned int (*trail)[2];   // edges fixed so far, to undo on backtracking
+    size_t trailCount;
+
+    // scratch of oneTree()
+    double* dist;
+    unsigned int* near;
+    unsigned char* inTree;
+    unsigned int (*edges)[2];   // the n edges of the last 1-tree
+    unsigned int* degree;
+    double* direction;          // smoothed subgradient
+
+    double best;                // incumbent
+    unsigned int* bestPath;
+    double minImprovement;      // a better tour is better by at least this (1 when every weight is an integer)
+    int outOfMemory;
+} Search;
+
+static int setEdge(Search* s, unsigned int a, unsigned int b, unsigned char state);
+
+// applies the degree rules at city v; returns 0 on contradiction
+static int propagate(Search* s, unsigned int v) {
+    if (s->degIn[v] > 2 || s->degAvail[v] < 2) return 0;
+    if (s->degIn[v] == 2 && s->degAvail[v] > 2) {
+        for (unsigned int u = 0; u < s->n; u++)
+            if (u != v && s->state[(size_t)v * s->n + u] == FREE && !setEdge(s, v, u, OUT)) return 0;
+    } else if (s->degAvail[v] == 2 && s->degIn[v] < 2) {
+        for (unsigned int u = 0; u < s->n; u++)
+            if (u != v && s->state[(size_t)v * s->n + u] == FREE && !setEdge(s, v, u, IN)) return 0;
+    }
+    return 1;
+}
+
+// fixes a FREE edge and propagates; returns 0 on contradiction (the trail still allows undoing whatever was done)
+static int setEdge(Search* s, unsigned int a, unsigned int b, unsigned char state) {
+    size_t ab = (size_t)a * s->n + b, ba = (size_t)b * s->n + a;
+    if (s->state[ab] != FREE) return s->state[ab] == state;
+
+    s->state[ab] = s->state[ba] = state;
+    s->trail[s->trailCount][0] = a;
+    s->trail[s->trailCount++][1] = b;
+    if (state == IN) {
+        s->key[ab] = s->key[ba] = s->D[ab] - s->inBonus;
+        s->degIn[a]++; s->degIn[b]++; s->totalIn++;
+    } else {
+        s->key[ab] = s->key[ba] = NO_EDGE;
+        s->degAvail[a]--; s->degAvail[b]--;
+    }
+    return propagate(s, a) && propagate(s, b);
+}
+
+static void undoTo(Search* s, size_t mark) {
+    while (s->trailCount > mark) {
+        s->trailCount--;
+        unsigned int a = s->trail[s->trailCount][0], b = s->trail[s->trailCount][1];
+        size_t ab = (size_t)a * s->n + b, ba = (size_t)b * s->n + a;
+        if (s->state[ab] == IN) { s->degIn[a]--; s->degIn[b]--; s->totalIn--; }
+        else { s->degAvail[a]++; s->degAvail[b]++; }
+        s->state[ab] = s->state[ba] = FREE;
+        s->key[ab] = s->key[ba] = s->D[ab];
+    }
+}
+
+static void addTreeEdge(Search* s, unsigned int count, unsigned int a, unsigned int b, unsigned int* usedIn) {
+    s->edges[count][0] = a; s->edges[count][1] = b;
+    s->degree[a]++; s->degree[b]++;
+    if (s->state[(size_t)a * s->n + b] == IN) (*usedIn)++;
+}
+
+// Minimum 1-tree under the multipliers pi that contains every IN edge and no OUT edge (Prim, O(N^2)).
+// Fills edges[] and degree[], and returns the Lagrangian bound. Returns DBL_MAX if there is none, i.e. the node has no tours.
+static double oneTree(Search* s, const double* pi) {
+    unsigned int n = s->n, count = 0, usedIn = 0;
+    double cost = 0.0;
+    memset(s->degree, 0, n * sizeof(unsigned int));
+    memset(s->inTree, 0, n);
+    for (unsigned int v = 0; v < n; v++) s->dist[v] = NO_EDGE;
+
+    unsigned int u = ROOT + 1; // any city but the root
+    s->inTree[ROOT] = s->inTree[u] = 1;
+    for (unsigned int step = 2; step < n; step++) {
+        const double* row = s->key + (size_t)u * n;
+        unsigned int next = ROOT;
+        double nextDist = NO_EDGE / 2;
+        for (unsigned int v = 0; v < n; v++) {
+            if (s->inTree[v]) continue;
+            double w = row[v] + pi[u] + pi[v];
+            if (w < s->dist[v]) { s->dist[v] = w; s->near[v] = u; }
+            if (s->dist[v] < nextDist) { nextDist = s->dist[v]; next = v; }
+        }
+        if (next == ROOT) return DBL_MAX; // disconnected
+        u = next;
+        s->inTree[u] = 1;
+        cost += DIST_AT(s->D, n, s->near[u], u) + pi[s->near[u]] + pi[u];
+        addTreeEdge(s, count++, s->near[u], u, &usedIn);
+    }
+
+    // the root's two cheapest edges
+    unsigned int e1 = ROOT, e2 = ROOT;
+    double k1 = NO_EDGE / 2, k2 = NO_EDGE / 2;
+    for (unsigned int v = 0; v < n; v++) {
+        if (v == ROOT) continue;
+        double w = s->key[(size_t)ROOT * n + v] + pi[v];
+        if (w < k1) { k2 = k1; e2 = e1; k1 = w; e1 = v; }
+        else if (w < k2) { k2 = w; e2 = v; }
+    }
+    if (e2 == ROOT) return DBL_MAX;
+    cost += DIST_AT(s->D, n, ROOT, e1) + DIST_AT(s->D, n, ROOT, e2) + 2.0 * pi[ROOT] + pi[e1] + pi[e2];
+    addTreeEdge(s, count++, ROOT, e1, &usedIn);
+    addTreeEdge(s, count, ROOT, e2, &usedIn);
+
+    if (usedIn != s->totalIn) return DBL_MAX; // the IN edges contain a subtour, so they do not fit in a tree
+
+    for (unsigned int v = 0; v < n; v++) cost -= 2.0 * pi[v];
+    return cost;
+}
+
+// no tour in a node with this lower bound can beat the incumbent
+static int prunes(const Search* s, double bound) {
+    return bound > s->best - s->minImprovement + 1e-7 * (1.0 + fabs(s->best));
+}
+
+// the current 1-tree has degree 2 everywhere, so it is a tour: record it if it is the best so far
+static void recordTour(Search* s) {
+    unsigned int n = s->n;
+    double cost = 0.0;
+    for (unsigned int i = 0; i < n; i++) cost += DIST_AT(s->D, n, s->edges[i][0], s->edges[i][1]);
+    if (cost >= s->best) return;
+
+    // near[]/dist[] are free to reuse: collect each city's two tour neighbours
+    unsigned int* adj = malloc(2 * (size_t)n * sizeof(unsigned int));
+    if (!adj) { s->outOfMemory = 1; return; }
+    unsigned int* used = s->near;
+    memset(used, 0, n * sizeof(unsigned int));
+    for (unsigned int i = 0; i < n; i++) {
+        unsigned int a = s->edges[i][0], b = s->edges[i][1];
+        adj[2 * a + used[a]++] = b;
+        adj[2 * b + used[b]++] = a;
+    }
+    unsigned int prev = adj[2 * ROOT], cur = ROOT;
+    for (unsigned int i = 0; i < n; i++) {
+        s->bestPath[i] = cur;
+        unsigned int next = adj[2 * cur] == prev ? adj[2 * cur + 1] : adj[2 * cur];
+        prev = cur;
+        cur = next;
+    }
+    free(adj);
+    s->best = cost;
+    TraceEmit(s->bestPath, n, n, cost); // frame: new incumbent
+}
+
+// Subgradient ascent from pi, leaving the best multipliers found in pi and their 1-tree in edges[] / degree[].
+// Returns 0 when the node is finished: pruned, infeasible or solved.
+static int ascend(Search* s, double* pi, double* trial, unsigned int iterations) {
+    unsigned int n = s->n;
+    double bestBound = -DBL_MAX, lambda = 2.0;
+    unsigned int sinceImprovement = 0, patience = iterations / 20 + 2;
+    memcpy(trial, pi, n * sizeof(double));
+    memset(s->direction, 0, n * sizeof(double));
+
+    for (unsigned int it = 0; it < iterations; it++) {
+        double bound = oneTree(s, trial);
+        if (bound == DBL_MAX || prunes(s, bound)) return 0;
+
+        double norm = 0.0;
+        for (unsigned int v = 0; v < n; v++) { double d = (double)s->degree[v] - 2.0; norm += d * d; }
+        if (norm == 0.0) { recordTour(s); return 0; } // optimal for this node
+
+        if (bound > bestBound + 1e-9 * (1.0 + fabs(bound))) {
+            bestBound = bound;
+            sinceImprovement = 0;
+            memcpy(pi, trial, n * sizeof(double));
+        } else if (++sinceImprovement >= patience) {
+            lambda /= 2.0;
+            sinceImprovement = 0;
+            if (lambda < 1e-3) break;
+        }
+
+        double target = s->best != DBL_MAX ? s->best : bound + 0.1 * fabs(bound) + 1.0;
+        double step = lambda * (target - bound) / norm;
+        for (unsigned int v = 0; v < n; v++) {
+            s->direction[v] = 0.7 * ((double)s->degree[v] - 2.0) + 0.3 * s->direction[v];
+            trial[v] += step * s->direction[v];
+        }
+    }
+
+    oneTree(s, pi); // rebuild the best tree, which is the one to branch on
+    return 1;
+}
+
+static void branch(Search* s, const double* parentPi, unsigned int iterations) {
+    unsigned int n = s->n;
+    double* pi = malloc(2 * (size_t)n * sizeof(double));
+    if (!pi) { s->outOfMemory = 1; return; }
+    memcpy(pi, parentPi, n * sizeof(double));
+
+    if (!ascend(s, pi, pi + n, iterations)) { free(pi); return; }
+
+    // branch at the city of degree > 2 with the fewest options left
+    unsigned int city = n;
+    for (unsigned int v = 0; v < n; v++)
+        if (s->degree[v] > 2 && (city == n || s->degIn[v] > s->degIn[city] ||
+            (s->degIn[v] == s->degIn[city] && s->degAvail[v] < s->degAvail[city]))) city = v;
+
+    // its two cheapest free tree edges (they exist: at most one of its 3+ tree edges can be IN, else propagation would have removed the rest)
+    unsigned int e1 = n, e2 = n;
+    double w1 = DBL_MAX, w2 = DBL_MAX;
+    for (unsigned int i = 0; i < n; i++) {
+        unsigned int a = s->edges[i][0], b = s->edges[i][1];
+        if (a != city && b != city) continue;
+        unsigned int other = a == city ? b : a;
+        if (s->state[(size_t)city * n + other] != FREE) continue;
+        double w = DIST_AT(s->D, n, city, other) + pi[other];
+        if (w < w1) { w2 = w1; e2 = e1; w1 = w; e1 = other; }
+        else if (w < w2) { w2 = w; e2 = other; }
+    }
+
+    size_t mark = s->trailCount;
+    if (setEdge(s, city, e1, IN) && setEdge(s, city, e2, IN)) branch(s, pi, NODE_ITERATIONS);
+    undoTo(s, mark);
+    if (!s->outOfMemory && setEdge(s, city, e1, IN) && setEdge(s, city, e2, OUT)) branch(s, pi, NODE_ITERATIONS);
+    undoTo(s, mark);
+    if (!s->outOfMemory && setEdge(s, city, e1, OUT)) branch(s, pi, NODE_ITERATIONS);
+    undoTo(s, mark);
+
+    free(pi);
+}
+
+Tour* BranchAndBoundOneTree_FindTour(const Graph* g) {
+    unsigned int n = GraphGetNumVertices(g);
+    if (n < 2) return NULL;
+    if (n < 4) return NearestNeighbour_FindTour(g, 0); // at most one distinct tour
+
+    size_t nn = (size_t)n * n;
+    double* D = DistanceMatrixBuild(g);
+    double* pi = calloc(n, sizeof(double));
+    Search s = { .n = n, .D = D, .best = DBL_MAX, .minImprovement = 1.0 };
+    s.key = malloc(nn * sizeof(double));
+    s.state = calloc(nn, 1);
+    s.degIn = calloc(n, sizeof(unsigned int));
+    s.degAvail = calloc(n, sizeof(unsigned int));
+    s.trail = malloc(nn / 2 * sizeof(*s.trail));
+    s.dist = malloc(n * sizeof(double));
+    s.near = malloc(n * sizeof(unsigned int));
+    s.inTree = malloc(n);
+    s.edges = malloc(n * sizeof(*s.edges));
+    s.degree = malloc(n * sizeof(unsigned int));
+    s.direction = malloc(n * sizeof(double));
+    s.bestPath = malloc(n * sizeof(unsigned int));
+
+    Tour* tour = NULL;
+    if (D && pi && s.key && s.state && s.degIn && s.degAvail && s.trail && s.dist && s.near && s.inTree && s.edges && s.degree && s.direction && s.bestPath) {
+        double maxWeight = 0.0;
+        for (unsigned int a = 0; a < n; a++)
+            for (unsigned int b = 0; b < n; b++) {
+                size_t ab = (size_t)a * n + b;
+                if (a == b || D[ab] == DBL_MAX) { s.key[ab] = NO_EDGE; s.state[ab] = OUT; continue; }
+                s.key[ab] = D[ab];
+                s.degAvail[a]++;
+                if (D[ab] > maxWeight) maxWeight = D[ab];
+                if (D[ab] != floor(D[ab])) s.minImprovement = 0.0;
+            }
+        s.inBonus = 1e6 * (maxWeight + 1.0);
+
+        // a strong incumbent is what makes the bounds prune
+        Tour* start = IteratedLocalSearch_FindTour(g);
+        if (start) {
+            s.best = start->cost;
+            memcpy(s.bestPath, start->path, n * sizeof(unsigned int));
+            TourDestroy(&start);
+        }
+
+        int feasible = 1;
+        for (unsigned int v = 0; v < n && feasible; v++) feasible = propagate(&s, v);
+        if (feasible) branch(&s, pi, ROOT_ITERATIONS);
+
+        if (s.outOfMemory) fprintf(stderr, "Error: Branch & Bound (1-tree) ran out of memory.\n"); // the incumbent is not proven optimal
+        else if (s.best == DBL_MAX) fprintf(stderr, "Warning: the graph has no Hamiltonian cycle.\n");
+        else if ((tour = TourCreate(n)) != NULL) {
+            memcpy(tour->path, s.bestPath, n * sizeof(unsigned int));
+            tour->path[n] = tour->path[0];
+            tour->cost = s.best;
+        }
+    }
+
+    free(D); free(pi); free(s.key); free(s.state); free(s.degIn); free(s.degAvail); free(s.trail); free(s.dist);
+    free(s.near); free(s.inTree); free(s.edges); free(s.degree); free(s.direction); free(s.bestPath);
+    return tour;
+}
