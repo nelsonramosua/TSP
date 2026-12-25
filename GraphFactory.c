@@ -460,7 +460,7 @@ NamedGraph* CreateRandomEuclideanGraph(unsigned int numVertices, double maxX, do
         y[i] = ((double)rand() / RAND_MAX) * maxY;
     }
 
-    // downwards, so that each edge lands at the head of the (sorted, linked) adjacency lists: upwards this is O(N^3)
+    // downwards, so that each edge lands at the head of the (sorted, linked) adjacency lists instead of walking them to the end
     for (unsigned int i = numVertices; i-- > 0;)
         for (unsigned int j = numVertices; j-- > i + 1;) {
             double weight = _euclideanDistance(x[i], y[i], x[j], y[j]);

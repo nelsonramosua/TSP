@@ -28,7 +28,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Held-Karp lower bound**: the step size follows the gap still to close, instead of ignoring the scale of the weights. On berlin52 the bound rises from 6198 to 7542, the optimum itself.
 - Constructive heuristics, 3-Opt, Tabu Search and the genetic algorithm look distances up in O(1), instead of walking the graph's lists.
 - 3-Opt, Tabu Search and the genetic algorithm now run up to 100 cities in the driver (before: 60, 60 and 55).
-- `CreateRandomEuclideanGraph` no longer writes a `.dot` file (16 MB for 1000 cities), and builds the graph in O(N²).
+- `CreateRandomEuclideanGraph` no longer writes a `.dot` file (16 MB for 1000 cities), and inserts the edges in the order the lists take fastest: 1000 cities take 3 s instead of 12.
 
 ### Fixed
 - **3-Opt: infinite loop on non-integer weights.** Its improvement threshold, `DBL_EPSILON`, is below the rounding error of summing edge weights, so noise passed for progress. It now uses `LS_EPS` (1e-9), as do 2-Opt and the shared local search. Found by the new tests.
