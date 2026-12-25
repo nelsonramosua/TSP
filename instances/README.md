@@ -12,6 +12,10 @@ More of them: [TSPLIB](http://comopt.ifi.uni-heidelberg.de/software/TSPLIB95/) [
 | `berlin52.tsp` | TSP | 52 | 7542 | `EUC_2D` |
 | `brazil58.tsp` | TSP | 58 | 25395 | `EXPLICIT`, `UPPER_ROW` |
 | `pr76.tsp` | TSP | 76 | 108159 | `EUC_2D` |
+| `eil51.tsp` | TSP | 51 | 426 | `EUC_2D` |
+| `kroA100.tsp` | TSP | 100 | 21282 | `EUC_2D` |
+| `a280.tsp` | TSP | 280 | 2579 | `EUC_2D` |
+| `pcb442.tsp` | TSP | 442 | 50778 | `EUC_2D` |
 | `E-n22-k4.vrp` | CVRP | 22 | 375 | `EUC_2D` |
 | `A-n32-k5.vrp` | CVRP | 32 | 784 | `EUC_2D` |
 | `br17.atsp` | ATSP | 17 | 39 | `EXPLICIT`, `FULL_MATRIX` |

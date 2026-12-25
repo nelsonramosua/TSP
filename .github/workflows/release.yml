@@ -221,7 +221,7 @@ jobs:
           type=raw,value=latest
         labels: |
           org.opencontainers.image.title=TSP Solver
-          org.opencontainers.image.description=Traveling Salesman Problem solver in pure C — 15 algorithms
+          org.opencontainers.image.description=Traveling Salesman Problem solver in pure C — 23 algorithms
           org.opencontainers.image.url=https://github.com/nelsonramosua/TSP
           org.opencontainers.image.source=https://github.com/nelsonramosua/TSP
           org.opencontainers.image.version=${{ steps.extract_version.outputs.version }}

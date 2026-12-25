@@ -37,3 +37,4 @@ report/*.synctex.gz
 # Optionally, report itself:
 report/
 ./.clangd
+docs/benchmarks/history.json

@@ -15,7 +15,8 @@ An educational implementation of **algorithms** to solve the Traveling Salesman 
 
 ## Links
 
-- **[Interactive demo]({{ "/demo/" | relative_url }})**: place cities and watch the algorithms run in your browser, or race two of them
+- **[Interactive demo]({{ "/demo/" | relative_url }})**: watch the algorithms run in your browser, on an open map or on the roads of Portugal, or race two of them
+- **[Nightly benchmarks]({{ "/benchmarks/" | relative_url }})**: how good and how fast each algorithm is
 - [GitHub Repository](https://github.com/nelsonramosua/TSP)
 - [README]({{ "/README.html" | relative_url }})
 - [Architecture]({{ "/ARCHITECTURE.html" | relative_url }})
@@ -34,6 +35,7 @@ An educational implementation of **algorithms** to solve the Traveling Salesman 
 | Exhaustive Search with Pruning | Exact | O(N!) |
 | Branch & Bound | Exact | O(N!) worst case |
 | Branch & Bound (1-tree) | Exact | exponential, O(N²) per bound |
+| Branch & Cut | Exact | exponential |
 | Held-Karp | Exact | O(N² × 2^N) |
 | Nearest Neighbour | Heuristic | O(N²) |
 | Greedy | Heuristic | O(N² × log N) |

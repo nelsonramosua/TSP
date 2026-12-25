@@ -111,7 +111,6 @@ static void mutate(Buffer* b, const Buffer* other) {
     };
     if (b->size == 0) { splice(b, 0, 0, other->bytes, other->size); return; }
     size_t length, otherLength, at;
-    uint8_t copy[1024];
     switch (below(8)) {
         case 0: case 1: case 2: { // another word
             const char* word = words[below(sizeof(words) / sizeof(words[0]))];
@@ -124,6 +123,7 @@ static void mutate(Buffer* b, const Buffer* other) {
             splice(b, at, length, "", 0);
             break;
         case 4: case 5: { // a line from this file or another, in some other place
+            uint8_t copy[1024];
             const Buffer* from = below(2) || other->size == 0 ? b : other;
             size_t start = pick(from, 1, &otherLength);
             if (otherLength > sizeof(copy)) otherLength = sizeof(copy);

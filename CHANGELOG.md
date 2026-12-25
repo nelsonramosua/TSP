@@ -9,6 +9,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.1.0] — 2026-12-25
+
 ### Added
 - **Command line tool** (`TSP.c`): runs any algorithm on a TSPLIB file or a random instance, with a fixed seed, repeated runs, mean / standard deviation / gap / time, CSV output, tour export, time limits (`--time`) and parallel runs (`--jobs`). `tools/plot_results.py` plots quality against time.
 - **TSPLIB reader** (`implementations/graph/TSPLIB.c`): `EUC_2D`, `CEIL_2D`, `MAN_2D`, `MAX_2D`, `GEO`, `ATT` and `EXPLICIT` weights, plus CVRP files. Some instances are in `instances/`.
@@ -16,15 +18,18 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Shared local search** (`implementations/metaheuristics/LocalSearch.c`): Lin-Kernighan + Or-Opt with a work queue. ILS, Lin-Kernighan, GRASP, ISPO and the genetic algorithm all use it.
 - **Asymmetric TSP** (`implementations/atsp/ATSP.c`): an ILS whose moves never reverse the tour, and `.atsp` files.
 - **Branch & Bound on 1-trees** (`implementations/exact/BranchAndBoundOneTree.c`): Held-Karp bounds with subgradient ascent. Exact, and practical well beyond Held-Karp DP's 20 cities (the driver runs it up to 70).
+- **Branch & Cut** (`implementations/exact/BranchAndCut.c`, `LinearProgram.c`): subtour, blossom and comb cuts on top of a dual simplex of its own. Exact: 100 cities in seconds, and pr76 in about 15 s, instead of minutes.
 - **CVRP** (`implementations/vrp/CVRP.c`): Clarke-Wright savings and ruin & recreate, with optional time windows (VRPTW) and a reader for Solomon's instances.
-- **Web demo** (`docs/demo`, `web/tsp_wasm.c`): the C code compiled to WebAssembly (`make wasm`, `make demo`), built by the Pages workflow. Two algorithms can race side by side, and vehicle routes are shown one colour each.
+- **Web demo** (`docs/demo`, `web/tsp_wasm.c`): the C code compiled to WebAssembly (`make wasm`, `make demo`), built by the Pages workflow. Two algorithms can race side by side. It solves tours, asymmetric tours, and deliveries with or without set times, on an open map or on the roads of Portugal; it shares them by link, and opens and downloads TSPLIB files.
+- **Nightly benchmark** (`tools/benchmark.py`, `docs/benchmarks`): quality and time of every algorithm on seven TSPLIB instances, a page with the history, and a failure when something gets worse.
+- **Fuzzing of the file readers** (`tests/fuzz_readers.c`; `make fuzz`, `make fuzz-libfuzzer`), in CI and, for longer, every night.
 - **Automated tests** (`tests/run_tests.c`; `make test`, `make test-sanitize`), also run in CI.
 - **AlgorithmRegistry**: every algorithm behind one signature, shared by the tool, the tests and the demo.
 - `TSP_COMPARISON` prints each algorithm's time and its RNG seed, and accepts a seed as second argument.
 
 ### Changed
-- **Lin-Kernighan** is now a proper one: both directions, several alternatives per level, and Or-Opt moves. It was worse than 2-Opt on some instances (on berlin52, 11.5% over the optimum; now 0%).
-- **GRASP, ISPO and the genetic algorithm** use it as their local search. All three now reach the optimum of kroA100; GRASP goes from 5.0% to 1.3% on A280.
+- **Lin-Kernighan** is now a proper one: both directions, moves of up to five edges, several alternatives per level, and Or-Opt moves. It was worse than 2-Opt on some instances (on berlin52, 11.5% over the optimum; now 0%).
+- **GRASP, ISPO and the genetic algorithm** use it as their local search. All three now reach the optimum of kroA100; GRASP goes from 5.0% to 0.2% on A280.
 - **Held-Karp lower bound**: the step size follows the gap still to close, instead of ignoring the scale of the weights. On berlin52 the bound rises from 6198 to 7542, the optimum itself.
 - Constructive heuristics, 3-Opt, Tabu Search and the genetic algorithm look distances up in O(1), instead of walking the graph's lists.
 - 3-Opt, Tabu Search and the genetic algorithm now run up to 100 cities in the driver (before: 60, 60 and 55).
@@ -32,6 +37,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 - **3-Opt: infinite loop on non-integer weights.** Its improvement threshold, `DBL_EPSILON`, is below the rounding error of summing edge weights, so noise passed for progress. It now uses `LS_EPS` (1e-9), as do 2-Opt and the shared local search. Found by the new tests.
+- The TSPLIB and Solomon readers refuse coordinates so large that distances overflow, and Solomon files above the size limit. Found while adding the fuzzer.
 - `make runvc` used an undefined variable and did not run anything.
 - CI ignored Valgrind and cppcheck failures. cppcheck's findings are fixed, except in the professors' `Graph.c` and `SortedList.c`, which are left as they are and not checked.
 - Changing a header now rebuilds the files that include it.
@@ -169,6 +175,7 @@ The old README claim that a PQ would speed up MST is thus retracted.
 
 ---
 
-[Unreleased]: https://github.com/nelsonramosua/TSP/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/nelsonramosua/TSP/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/nelsonramosua/TSP/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/nelsonramosua/TSP/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/nelsonramosua/TSP/releases/tag/v1.0.0

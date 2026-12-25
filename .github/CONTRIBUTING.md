@@ -57,7 +57,7 @@ make runvc N=1
 TSP/
 ├── headers/                    # Public interfaces (.h)
 ├── implementations/
-│   ├── exact/                  # Exact algorithms (ExhaustiveSearch, HeldKarp)
+│   ├── exact/                  # Exact algorithms (ExhaustiveSearch, HeldKarp, BranchAndBound, BranchAndCut and its LinearProgram)
 │   ├── heuristics/             # Constructive heuristics (Greedy, NearestNeighbour, NearestInsertion, FarthestInsertion, ClarkeWright, Christofides)
 │   ├── metaheuristics/         # Meta-heuristics (2-Opt, Or-Opt, 3-Opt, Lin-Kernighan, SA, ACO, GA, ILS...) and the local search they share
 │   ├── graph/                  # Graph ADT, NamedGraph, HashMap, SortedList, PriorityQueue, NeighbourList
@@ -342,6 +342,8 @@ static GraphTestCase testCases[] = {
 | Zero-warning build | `make CFLAGS="-Wall -Wextra -Werror -O3 -Iheaders"` |
 | Automated tests | `make -j test` |
 | Automated tests with ASan + UBSan | `make -j test-sanitize` |
+| Fuzz the file readers | `make fuzz` |
+| Benchmark (quality and time) | `make benchmark` |
 | Smoke test | `./TSP_COMPARISON 3` |
 | Valgrind (1 graph) | `make runvc N=1` |
 | CodeQL (security & quality) | `make codeql` (needs the CodeQL CLI bundle) |

@@ -106,6 +106,9 @@ graph LR
     Registry --> Heuristic
     Registry --> Meta
     OneTree[BranchAndBoundOneTree] --> LinKernighan
+    BranchAndCut[BranchAndCut] --> LinearProgram[LinearProgram.c]
+    BranchAndCut --> OneTree
+    BranchAndCut --> LinKernighan
     Registry --> ATSP[ATSP.c]
     ATSP --> NeighbourList
     CVRP[CVRP.c] --> Graph
@@ -114,6 +117,8 @@ graph LR
     CLI --> CVRP
     TSPLIB --> NamedGraph
     Tests[run_tests.c] --> Registry
+    Fuzz[fuzz_readers.c] --> TSPLIB
+    Benchmark[benchmark.py] --> CLI
     Web[tsp_wasm.c] --> Registry
     Web --> CVRP
 ```

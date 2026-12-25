@@ -81,42 +81,91 @@ jobs:
         retention-days: 30
 
   # ──────────────────────────────────────────────
-  # Benchmark: time each graph individually
+  # Benchmark: quality and time of every algorithm.
+  # The history lives in the branch benchmark-data, and the Pages workflow puts it in the site.
   # ──────────────────────────────────────────────
   benchmark:
     name: Algorithm Benchmarks
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    permissions:
+      contents: write   # push to benchmark-data
+      actions: write    # start the Pages workflow
 
     steps:
     - name: Checkout code
       uses: actions/checkout@v7
 
-    - name: Install dependencies
-      run: sudo apt-get update && sudo apt-get install -y gcc make time
-
+    # no -march=native: rounding could differ from one night's machine to the next
     - name: Build optimized
-      run: make CFLAGS="-Wall -Wextra -O3 -march=native -Iheaders"
+      run: make TSP CFLAGS="-Wall -Wextra -O3 -Iheaders"
 
-    - name: Benchmark — 1 graph
+    - name: Get the history
       run: |
-        echo "=== Benchmark: 1 graph ===" > benchmark.txt
-        /usr/bin/time -v ./TSP_COMPARISON 1 2>&1 | tee -a benchmark.txt
+        mkdir data
+        if git ls-remote --exit-code origin refs/heads/benchmark-data; then
+          git fetch --depth 1 origin benchmark-data
+          git show FETCH_HEAD:history.json > data/history.json
+        fi
 
-    - name: Benchmark — 3 graphs
-      run: |
-        echo "=== Benchmark: 3 graphs ===" >> benchmark.txt
-        /usr/bin/time -v ./TSP_COMPARISON 3 2>&1 | tee -a benchmark.txt
-      continue-on-error: true
+    - name: Run the benchmark
+      run: python3 tools/benchmark.py run --commit "$GITHUB_SHA" data/history.json
 
-    - name: Benchmark — 5 graphs
-      run: |
-        echo "=== Benchmark: 5 graphs ===" >> benchmark.txt
-        timeout 300 /usr/bin/time -v ./TSP_COMPARISON 5 2>&1 | tee -a benchmark.txt
-      continue-on-error: true
-
-    - name: Upload benchmark results
+    - name: Upload the results
       uses: actions/upload-artifact@v7
       with:
         name: nightly-benchmark
-        path: benchmark.txt
+        path: data/history.json
+        retention-days: 30
+
+    # always a single commit: the file has the whole history already
+    - name: Publish the results
+      if: github.ref == 'refs/heads/main'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        blob=$(git hash-object -w data/history.json)
+        tree=$(printf '100644 blob %s\thistory.json\n' "$blob" | git mktree)
+        commit=$(git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+          commit-tree "$tree" -m "Benchmark results")
+        git push --force origin "$commit:refs/heads/benchmark-data"
+        gh workflow run pages.yml --ref main
+
+    - name: Check that nothing got worse
+      run: python3 tools/benchmark.py check data/history.json
+
+  # ──────────────────────────────────────────────
+  # Damaged files for the readers, for longer than in CI
+  # ──────────────────────────────────────────────
+  fuzz:
+    name: Fuzz the File Readers
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Install clang
+      run: sudo apt-get update && sudo apt-get install -y clang make
+
+    # what earlier nights learned
+    - name: Restore the corpus
+      uses: actions/cache@v6
+      with:
+        path: builds/fuzz/corpus
+        key: fuzz-corpus-${{ github.run_id }}
+        restore-keys: fuzz-corpus-
+
+    - name: Fuzz for 10 minutes
+      run: make fuzz-libfuzzer FUZZ_SECONDS=600
+
+    - name: Upload the file that broke it
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: fuzz-crash
+        path: builds/fuzz/*-*
+        if-no-files-found: ignore
         retention-days: 30
