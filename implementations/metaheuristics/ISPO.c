@@ -26,6 +26,7 @@
 
 #include "../../TravelingSalesmanProblem.h"
 #include "../../headers/DistanceMatrix.h"
+#include "../../headers/LocalSearch.h"
 #include "../../headers/Metaheuristics.h"
 
 #include <stdio.h>
@@ -114,29 +115,13 @@ static void randomPermutation(unsigned int* path, unsigned int n) {
     }
 }
 
-// The paper's hybrid uses a simulated-annealing neighbourhood to intensify the swarm's best; here, that role is a full first-improvement 2-Opt descent (a stronger, deterministic local search), which is what makes the method competitive -- plain discrete PSO drifts badly on larger tours.
-// Drives `path` to a 2-Opt local optimum in place, keeping *cost in sync.
-// Needs n >= 4.
-static void twoOptDescent(const double* D, unsigned int n, unsigned int* path, double* cost) {
-    if (n < 4) return;
-    int improved = 1;
-    while (improved) {
-        improved = 0;
-        for (unsigned int i = 0; i + 1 < n; i++) {
-            for (unsigned int j = i + 1; j < n; j++) {
-                if (i == 0 && j == n - 1) continue; // reversing the whole tour is a no-op
-                unsigned int a = path[i], b = path[i + 1], c = path[j], d = path[(j + 1) % n];
-                double before = DIST_AT(D, n, a, b) + DIST_AT(D, n, c, d);
-                double after  = DIST_AT(D, n, a, c) + DIST_AT(D, n, b, d);
-                if (before == DBL_MAX || after == DBL_MAX) continue;
-                if (after - before < -DBL_EPSILON) {
-                    for (unsigned int lo = i + 1, hi = j; lo < hi; lo++, hi--) { unsigned int t = path[lo]; path[lo] = path[hi]; path[hi] = t; }
-                    *cost += after - before;
-                    improved = 1;
-                }
-            }
-        }
-    }
+// The paper's hybrid uses a simulated-annealing neighbourhood to intensify the swarm's best; here, that role is a full local search descent (stronger, and deterministic), which is what makes the method competitive -- plain discrete PSO drifts badly on larger tours.
+// Drives `path` to a local optimum in place and returns its cost.
+static double descend(LocalSearch* s, unsigned int* path) {
+    LocalSearchSetTour(s, path);
+    LocalSearchDescend(s);
+    for (unsigned int i = 0; i < s->n; i++) path[i] = s->tour[i];
+    return LocalSearchCost(s);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -144,11 +129,13 @@ static void twoOptDescent(const double* D, unsigned int n, unsigned int* path, d
 Tour* ISPO_FindTour(const Graph* g) {
     unsigned int n = GraphGetNumVertices(g);
     if (n < 2) return NULL;
+    if (n < 4) return NearestNeighbour_FindTour(g, 0); // at most one distinct tour
 
     unsigned int P = ISPO_PARTICLES;
     unsigned int vcap = 3 * n + 4; // velocity length is bounded (w<1 shrinks the old velocity each step)
 
     double* D = DistanceMatrixBuild(g);
+    LocalSearch* search = LocalSearchCreate(g);
     unsigned int* X = malloc((size_t)P * n * sizeof(unsigned int));       // particle positions
     unsigned int* pbest = malloc((size_t)P * n * sizeof(unsigned int));   // personal bests
     double* pbestCost = malloc(P * sizeof(double));
@@ -160,10 +147,10 @@ Tour* ISPO_FindTour(const Graph* g) {
     for (unsigned int p = 0; seqOk && p < P; p++) seqOk = mseqInit(&V[p], vcap);
     seqOk = seqOk && mseqInit(&A, n + 1) && mseqInit(&B, n + 1) && mseqInit(&newV, vcap);
 
-    if (!D || !X || !pbest || !pbestCost || !gbest || !work || !seqOk) {
+    if (!D || !search || !X || !pbest || !pbestCost || !gbest || !work || !seqOk) {
         if (V) { for (unsigned int p = 0; p < P; p++) mseqFree(&V[p]); }
         mseqFree(&A); mseqFree(&B); mseqFree(&newV);
-        free(D); free(X); free(pbest); free(pbestCost); free(gbest); free(work); free(V);
+        free(D); LocalSearchDestroy(&search); free(X); free(pbest); free(pbestCost); free(gbest); free(work); free(V);
         return NULL;
     }
 
@@ -187,7 +174,7 @@ Tour* ISPO_FindTour(const Graph* g) {
         if (c < gbestCost) { gbestCost = c; for (unsigned int i = 0; i < n; i++) gbest[i] = xp[i]; }
     }
 
-    twoOptDescent(D, n, gbest, &gbestCost); // start gbest at a local optimum
+    gbestCost = descend(search, gbest); // start gbest at a local optimum
 
     unsigned int stagnation = 0;
     for (unsigned int iter = 0; iter < ISPO_ITERATIONS; iter++) {
@@ -207,10 +194,9 @@ Tour* ISPO_FindTour(const Graph* g) {
             V[p].len = 0;
             appendScaled(&V[p], &newV, 1.0); // copy newV into V[p] (bounded by vcap)
 
-            // position update, then intensify to a local optimum (memetic step -- the paper's hybrid neighbourhood, applied per particle so the swarm searches over 2-Opt optima rather than raw random tours that never rival gbest).
+            // position update, then intensify to a local optimum (memetic step -- the paper's hybrid neighbourhood, applied per particle so the swarm searches over local optima rather than raw random tours that never rival gbest).
             applySeq(xp, n, &V[p]);
-            double c = tourCost(D, n, xp);
-            twoOptDescent(D, n, xp, &c);
+            double c = descend(search, xp);
 
             if (c < pbestCost[p]) {
                 pbestCost[p] = c;
@@ -223,7 +209,7 @@ Tour* ISPO_FindTour(const Graph* g) {
         }
 
         // re-initialize velocities if gbest has stalled for m iterations (the paper's restart rule)
-        if (gbestCost < gPrev - DBL_EPSILON) stagnation = 0;
+        if (gbestCost < gPrev - LS_EPS) stagnation = 0;
         else if (++stagnation >= ISPO_STAGNATION) { for (unsigned int p = 0; p < P; p++) V[p].len = 0; stagnation = 0; }
     }
 
@@ -241,6 +227,6 @@ Tour* ISPO_FindTour(const Graph* g) {
 
     for (unsigned int p = 0; p < P; p++) mseqFree(&V[p]);
     mseqFree(&A); mseqFree(&B); mseqFree(&newV);
-    free(D); free(X); free(pbest); free(pbestCost); free(gbest); free(work); free(V);
+    free(D); LocalSearchDestroy(&search); free(X); free(pbest); free(pbestCost); free(gbest); free(work); free(V);
     return tour;
 }

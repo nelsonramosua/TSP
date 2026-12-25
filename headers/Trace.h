@@ -10,6 +10,7 @@
 // In normal runs no sink is installed, so TraceEmit() is a cheap no-op and results are unaffected.
 // The animation driver (tools/animate.c) installs a sink that writes each frame to a file, which a Python script renders into a GIF.
 // `count` is the number of valid vertices in `path`: count < n is a partial tour (construction), count == n is a complete cyclic tour.
+// The CVRP solver emits routes instead: the depot, then each route's customers followed by the depot again (so count can reach 2n - 1).
 
 #ifndef _TRACE_H_
 #define _TRACE_H_

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TSP Solver: interactive demo</title>
+<meta name="description" content="Place cities and watch exact, heuristic and meta-heuristic TSP algorithms, written in C, solve them in your browser.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Traveling Salesman, step by step</h1>
+  <p>Click the map to add cities, pick an algorithm and run it, or race two of them. This is the project's own C code, compiled to WebAssembly. <a href="../">About the project</a></p>
+</header>
+
+<main>
+  <section class="stage" aria-label="Map">
+    <div class="maps">
+      <figure>
+        <canvas id="map" role="img" aria-label="Map of the cities and the current solution"></canvas>
+        <figcaption id="caption">No tour yet</figcaption>
+      </figure>
+      <figure id="rival" hidden>
+        <canvas id="map2" role="img" aria-label="Map of the same cities and the rival's solution"></canvas>
+        <figcaption id="caption2"></figcaption>
+      </figure>
+    </div>
+    <div class="playback">
+      <button id="play" type="button" disabled>Play</button>
+      <input id="frame" type="range" min="0" max="0" value="0" disabled aria-label="Step">
+      <p id="race-note" class="hint" hidden>Both maps show the same share of each run's steps. Solving times are in the table.</p>
+    </div>
+  </section>
+
+  <section class="panel" aria-label="Controls">
+    <fieldset>
+      <legend>Problem</legend>
+      <div class="choices">
+        <label><input type="radio" name="problem" value="tsp" checked> One tour</label>
+        <label><input type="radio" name="problem" value="cvrp"> Deliveries by several vans</label>
+      </div>
+      <div id="cvrp-options" hidden>
+        <div class="row">
+          <label for="capacity">Van capacity</label>
+          <input id="capacity" type="number" min="9" max="999" value="30">
+        </div>
+        <p class="hint">The square is the depot. The number beside each city is what it ordered; every route starts and ends at the depot, within the van's capacity.</p>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Cities <span id="city-count"></span></legend>
+      <div class="row">
+        <label for="random-n">Random</label>
+        <input id="random-n" type="number" min="3" max="200" value="40">
+        <button id="random" type="button">Generate</button>
+      </div>
+      <div class="row">
+        <button id="portugal" type="button">Portugal's district capitals</button>
+        <button id="clear" type="button">Clear</button>
+      </div>
+      <p class="hint">Click a city to remove it.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Algorithm</legend>
+      <select id="algorithm" aria-label="Algorithm" disabled></select>
+      <label for="opponent">Race against</label>
+      <select id="opponent" disabled></select>
+      <div class="row">
+        <button id="run" type="button" class="primary" disabled>Run</button>
+        <button id="cancel" type="button" hidden>Cancel</button>
+      </div>
+      <p id="status" role="status">Loading the solver…</p>
+    </fieldset>
+
+    <h2>Results on this map</h2>
+    <table>
+      <thead><tr><th scope="col">Algorithm</th><th scope="col">Length</th><th scope="col">vs. best</th><th scope="col">Time</th></tr></thead>
+      <tbody id="results"></tbody>
+    </table>
+    <p id="no-results" class="hint">Run a few algorithms to compare them. Select a result to replay it.</p>
+  </section>
+</main>
+<script src="demo.js"></script>
+</body>
+</html>

@@ -20,7 +20,7 @@ NamedGraph* CreateMatrixGraph15(void);
 NamedGraph* CreateMatrixGraph20(void);
 NamedGraph* CreateEuclideanGraph15(void);
 
-NamedGraph* CreateRandomEuclideanGraph(unsigned int N, double maxX, double maxY); // not being tested atm. do it!
+NamedGraph* CreateRandomEuclideanGraph(unsigned int N, double maxX, double maxY); // used by ./TSP --random
 
 // Small boundary/robustness graphs (exercise base cases: single tour, first real 2-Opt choice).
 NamedGraph* CreateTriangleGraph3(void);

@@ -20,6 +20,7 @@
 // https://www.geeksforgeeks.org/dsa/travelling-salesman-problem-greedy-approach/
 
 #include "../../TravelingSalesmanProblem.h"
+#include "../../headers/DistanceMatrix.h"
 #include "../../headers/PriorityQueue.h"
 
 #include <stdio.h>
@@ -27,20 +28,20 @@
 #include <float.h>
 
 // Cheapest insertion cost of vertex v between tour vertices a and its successor b, i.e. w(a,v) + w(v,b) - w(a,b).
-static double insertionCost(const Graph* g, unsigned int a, unsigned int b, unsigned int v) {
-    return GetEdgeWeight(g, a, v) + GetEdgeWeight(g, v, b) - GetEdgeWeight(g, a, b);
+static double insertionCost(const double* D, unsigned int n, unsigned int a, unsigned int b, unsigned int v) {
+    return DIST_AT(D, n, a, v) + DIST_AT(D, n, v, b) - DIST_AT(D, n, a, b);
 }
 
 // Recomputes v's cheapest insertion over the current tour, walking it in order from vertex 0.
 // Writes the best predecessor (insert v between *bestPred and succ[*bestPred]).
 // Ties are broken towards the earlier tour position, matching the old rescan.
-static double bestInsertion(const Graph* g, const unsigned int* succ, unsigned int tourSize,
+static double bestInsertion(const double* D, unsigned int n, const unsigned int* succ, unsigned int tourSize,
                             unsigned int v, unsigned int* bestPred) {
     double best = DBL_MAX;
     unsigned int a = 0;
     for (unsigned int step = 0; step < tourSize; step++) {
         unsigned int b = succ[a];
-        double inc = insertionCost(g, a, b, v);
+        double inc = insertionCost(D, n, a, b, v);
         if (inc < best) { best = inc; *bestPred = a; }
         a = b;
     }
@@ -61,20 +62,21 @@ Tour* Greedy_FindTour(const Graph* g) {
     // The heap key of each unvisited vertex is its cheapest insertion cost; the position is (re)derived when the vertex is popped, so it need not be stored.
     unsigned int* succ = malloc(numVertices * sizeof(unsigned int));
     PriorityQueue* pq = PQCreate(numVertices);
-    if (!succ || !pq) {
-        free(succ); PQDestroy(&pq); TourDestroy(&tour);
+    double* D = DistanceMatrixBuild(g);
+    if (!succ || !pq || !D) {
+        free(D); free(succ); PQDestroy(&pq); TourDestroy(&tour);
         return NULL;
     }
 
     // init subtour ( 0 - 1 - 2 - 0 )
     succ[0] = 1; succ[1] = 2; succ[2] = 0;
     unsigned int tourSize = 3;
-    double totalCost = GetEdgeWeight(g, 0, 1) + GetEdgeWeight(g, 1, 2) + GetEdgeWeight(g, 2, 0);
+    double totalCost = DIST_AT(D, numVertices, 0, 1) + DIST_AT(D, numVertices, 1, 2) + DIST_AT(D, numVertices, 2, 0);
 
     // seed the queue with every unvisited vertex's cheapest insertion into the triangle
     for (unsigned int v = 3; v < numVertices; v++) {
         unsigned int pred = 0;
-        double best = bestInsertion(g, succ, tourSize, v, &pred);
+        double best = bestInsertion(D, numVertices, succ, tourSize, v, &pred);
         PQInsert(pq, v, best);
     }
 
@@ -83,13 +85,13 @@ Tour* Greedy_FindTour(const Graph* g) {
         unsigned int v = PQExtractMin(pq);
         if (v == numVertices) { // sentinel: queue empty but tour incomplete (disconnected)
             fprintf(stderr, "Error: Greedy failed to find the next cheapest insertion (graph disconnected?).\n");
-            free(succ); PQDestroy(&pq); TourDestroy(&tour);
+            free(D); free(succ); PQDestroy(&pq); TourDestroy(&tour);
             return NULL;
         }
 
         // re-validate: the stored cost may be stale-low if v's chosen edge was since removed
         unsigned int pred = 0;
-        double best = bestInsertion(g, succ, tourSize, v, &pred);
+        double best = bestInsertion(D, numVertices, succ, tourSize, v, &pred);
         if (best > pq->key[v] + 1e-9) {
             // stale: v's real cheapest is higher now -> put it back with the true cost
             PQInsert(pq, v, best);
@@ -107,8 +109,8 @@ Tour* Greedy_FindTour(const Graph* g) {
         // only the two new edges can lower another unvisited vertex's insertion cost
         for (unsigned int u = 3; u < numVertices; u++) {
             if (!PQContains(pq, u)) continue;
-            double via_a = insertionCost(g, a, v, u); // insert u between a and v
-            double via_v = insertionCost(g, v, b, u); // insert u between v and b
+            double via_a = insertionCost(D, numVertices, a, v, u); // insert u between a and v
+            double via_v = insertionCost(D, numVertices, v, b, u); // insert u between v and b
             double cand = via_a <= via_v ? via_a : via_v;
             if (cand < pq->key[u]) PQDecreaseKey(pq, u, cand);
         }
@@ -123,6 +125,6 @@ Tour* Greedy_FindTour(const Graph* g) {
     tour->path[numVertices] = tour->path[0]; // close cycle
     tour->cost = totalCost;
 
-    free(succ); PQDestroy(&pq);
+    free(D); free(succ); PQDestroy(&pq);
     return tour;
 }

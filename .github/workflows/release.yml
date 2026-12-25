@@ -71,7 +71,8 @@ jobs:
     - name: Create release package
       run: |
         mkdir -p release/tsp
-        cp TSP_COMPARISON release/tsp/
+        cp TSP_COMPARISON TSP release/tsp/
+        cp -r instances release/tsp/instances
         cp README.md LICENSE release/tsp/
         cp -r graphs release/tsp/graphs
         

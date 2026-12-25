@@ -29,7 +29,7 @@ static void swap(unsigned int* a, unsigned int* b);
 static void twoOptSwap(unsigned int* tour, unsigned int i, unsigned int j);
 static double tourCost(const double* dist, unsigned int n, const unsigned int* tour, unsigned int numVertices);
 
-Tour* SimulatedAnnealing_FindTour(const Graph* g, unsigned int* initialTour) {
+Tour* SimulatedAnnealing_FindTour(const Graph* g, const unsigned int* initialTour) {
     unsigned int numVertices = GraphGetNumVertices(g);
     if (numVertices < 2) return NULL; // Need at least 2 vertices
 

@@ -411,7 +411,7 @@ static void destroyMatching(WeightedMatching* m) {
 // Computes a minimum weight perfect matching over the odd-degree vertices.
 // Inputs describe an undirected weighted graph on vertices 0..N-1 (N even):
 // E edges, edge i joining u[i] and v[i] with weight w[i]. On return match_out[i] is the partner of vertex i, or -1 if it was left unmatched.
-void blossomMWPM(int N, int E, int* u, int* v, double* w, int* match_out) {
+void blossomMWPM(int N, int E, const int* u, const int* v, const double* w, int* match_out) {
     WeightedMatching* m = createMatching(N);
     if (!m) {
         for (int i = 0; i < N; i++) match_out[i] = -1;

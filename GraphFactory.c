@@ -295,7 +295,7 @@ NamedGraph* CreateMatrixGraph15(void) {
     NamedGraph* namedGraph = NamedGraphCreate(numVertices);
     if (!namedGraph) return NULL;
 
-    double w[15][15] = {
+    const double w[15][15] = {
         {0, 12, 7, 23, 9, 34, 15, 28, 18, 14, 30, 16, 25, 20, 10},
         {12, 0, 8, 17, 11, 22, 13, 19, 21, 25, 29, 14, 18, 16, 12},
         {7, 8, 0, 15, 14, 20, 12, 17, 22, 19, 24, 10, 16, 18, 11},
@@ -327,7 +327,7 @@ NamedGraph* CreateMatrixGraph20(void) {
     NamedGraph* namedGraph = NamedGraphCreate(numVertices); // always return NamedGraph
     if (!namedGraph) return NULL;
 
-    double w[20][20] = {
+    const double w[20][20] = {
         {0,2,4,6,7,5,8,10,9,11,12,14,13,15,16,17,18,19,20,21},
         {2,0,2,4,5,3,6,8,7,9,10,12,11,13,14,15,16,17,18,19},
         {4,2,0,2,3,1,4,6,5,7,8,10,9,11,12,13,14,15,16,17},
@@ -402,7 +402,7 @@ NamedGraph* CreateNonMetricGraph8(void) {
     NamedGraph* namedGraph = NamedGraphCreate(numVertices);
     if (!namedGraph) return NULL;
 
-    double w[8][8] = {
+    const double w[8][8] = {
         { 0, 10,  3, 20,  7, 15,  4, 25},
         {10,  0,  8,  2, 30,  6, 18,  5},
         { 3,  8,  0, 12,  9, 22,  1, 14},
@@ -429,7 +429,7 @@ NamedGraph* CreateEuclideanGraph15(void) {
     NamedGraph* namedGraph = NamedGraphCreate(numVertices);
     if (!namedGraph) return NULL;
 
-    double coords[15][2] = {
+    const double coords[15][2] = {
         {0,0}, {2,0}, {1,1}, {10,0}, {12,0}, {11,1},
         {0,10}, {2,10}, {1,11}, {10,10}, {12,10}, {11,11},
         {5,5}, {6,5}, {5.5,6}
@@ -446,6 +446,7 @@ NamedGraph* CreateEuclideanGraph15(void) {
     return namedGraph;
 }
 
+// No .dot file for this one: it has no fixed size, and at 1000 cities the file would be 16 MB.
 NamedGraph* CreateRandomEuclideanGraph(unsigned int numVertices, double maxX, double maxY) {
     NamedGraph* namedGraph = NamedGraphCreate(numVertices);
     if (!namedGraph) return NULL;
@@ -459,15 +460,14 @@ NamedGraph* CreateRandomEuclideanGraph(unsigned int numVertices, double maxX, do
         y[i] = ((double)rand() / RAND_MAX) * maxY;
     }
 
-    for (unsigned int i = 0; i < numVertices; i++)
-        for (unsigned int j = i + 1; j < numVertices; j++) {
+    // downwards, so that each edge lands at the head of the (sorted, linked) adjacency lists instead of walking them to the end
+    for (unsigned int i = numVertices; i-- > 0;)
+        for (unsigned int j = numVertices; j-- > i + 1;) {
             double weight = _euclideanDistance(x[i], y[i], x[j], y[j]);
             GraphAddWeightedEdge(namedGraph->g, i, j, weight);
         }
 
     free(x); free(y);
-
-    _writeDOT(namedGraph, "RandomEuclideanGraph");
 
     return namedGraph;
 }
@@ -478,7 +478,7 @@ NamedGraph* CreateEil51Graph(void) {
     NamedGraph* namedGraph = NamedGraphCreate(numVertices);
     if (!namedGraph) return NULL;
 
-    double coords[51][2] = {
+    const double coords[51][2] = {
         {37, 52}, {49, 49}, {52, 64}, {20, 26}, {40, 30},
         {21, 47}, {17, 63}, {31, 62}, {52, 33}, {51, 21},
         {42, 41}, {31, 32}, { 5, 25}, {12, 42}, {36, 16},
@@ -510,7 +510,7 @@ NamedGraph* CreateOliver30Graph(void) {
     if (!namedGraph) return NULL;
 
     // (Oliver et al. 1987)
-    double coords[30][2] = {
+    const double coords[30][2] = {
         {54, 67}, {54, 62}, {37, 84}, {41, 94}, {2, 99},
         {7, 64}, {25, 62}, {22, 60}, {18, 54}, {4, 50},
         {13, 40}, {18, 40}, {24, 42}, {25, 38}, {44, 35},
@@ -536,7 +536,7 @@ NamedGraph* CreateSwiss42Graph(void) {
     NamedGraph* namedGraph = NamedGraphCreate(numVertices);
     if (!namedGraph) return NULL;
 
-    double w[42][42] = {
+    const double w[42][42] = {
         {0, 15, 30, 23, 32, 55, 33, 37, 92, 114, 92, 110, 96, 90, 74, 76, 82, 67, 72, 78, 82, 159, 122, 131, 206, 112, 57, 28, 43, 70, 65, 66, 37, 103, 84, 125, 129, 72, 126, 141, 183, 124},
         {15, 0, 34, 23, 27, 40, 19, 32, 93, 117, 88, 100, 87, 75, 63, 67, 71, 69, 62, 63, 96, 164, 132, 131, 212, 106, 44, 33, 51, 77, 75, 72, 52, 118, 99, 132, 132, 67, 139, 148, 186, 122},
         {30, 34, 0, 11, 18, 57, 36, 65, 62, 84, 64, 89, 76, 93, 95, 100, 104, 98, 57, 88, 99, 130, 100, 101, 179, 86, 51, 4, 18, 43, 45, 95, 45, 115, 93, 152, 159, 100, 112, 114, 153, 94},
@@ -597,7 +597,7 @@ NamedGraph* CreateBays29Graph(void) {
     NamedGraph* namedGraph = NamedGraphCreate(numVertices);
     if (!namedGraph) return NULL;
 
-    double w[29][29] = {
+    const double w[29][29] = {
         {  0, 107, 241, 190, 124,  80, 316,  76, 152, 157, 283, 133, 113, 297, 228, 129, 348, 276, 188, 150,  65, 341, 184,  67, 221, 169, 108,  45, 167},
         {107,   0, 148, 137,  88, 127, 336, 183, 134,  95, 254, 180, 101, 234, 175, 176, 265, 199, 182,  67,  42, 278, 271, 146, 251, 105, 191, 139,  79},
         {241, 148,   0, 374, 171, 259, 509, 317, 217, 232, 491, 312, 280, 391, 412, 349, 422, 356, 355, 204, 182, 435, 417, 292, 424, 116, 337, 273,  77},
@@ -644,7 +644,7 @@ NamedGraph* CreateKroA100Graph(void) {
     NamedGraph* namedGraph = NamedGraphCreate(numVertices);
     if (!namedGraph) return NULL;
 
-    double coords[100][2] = {
+    const double coords[100][2] = {
         {1380,  939}, {2848,   96}, {3510, 1671}, { 457,  334}, {3888,  666},
         { 984,  965}, {2721, 1482}, {1286,  525}, {2716, 1432}, { 738, 1325},
         {1251, 1832}, {2728, 1698}, {3815,  169}, {3683, 1533}, {1247, 1945},
@@ -685,7 +685,7 @@ NamedGraph* CreateA280Graph(void) {
     NamedGraph* namedGraph = NamedGraphCreate(numVertices);
     if (!namedGraph) return NULL;
 
-    double coords[280][2] = {
+    const double coords[280][2] = {
         {288, 149}, {288, 129}, {270, 133}, {256, 141}, {256, 157}, {246, 157}, {236, 169},
         {228, 169}, {228, 161}, {220, 169}, {212, 169}, {204, 169}, {196, 169}, {188, 169},
         {196, 161}, {188, 145}, {172, 145}, {164, 145}, {156, 145}, {148, 145}, {140, 145},

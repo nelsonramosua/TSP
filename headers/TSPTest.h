@@ -25,7 +25,7 @@ typedef struct {
     void* extra;                           // Generic extra argument (Tour* or unsigned int* or NULL)
 } TSPAlgorithm;
 
-static void runTSPAlgorithms(NamedGraph* ng, const char* graphName, double actualCost, Tour* hk_tour);
+static void runTSPAlgorithms(NamedGraph* ng, const char* graphName, double actualCost, const Tour* hk_tour);
 static void testRunNamedGraph(GraphTestCase testCase);
 static void executeDisplay(NamedGraph* ng, unsigned int numVertices, TSPAlgorithm alg);
 
@@ -44,6 +44,11 @@ static Tour* ExhaustiveSearchPruning_Adapter(const Graph* g, void* unused) {
 static Tour* BranchAndBound_Adapter(const Graph* g, void* unused) {
     (void)unused;
     return BranchAndBound_FindTour((Graph*)g);
+}
+
+static Tour* BranchAndBoundOneTree_Adapter(const Graph* g, void* unused) {
+    (void)unused;
+    return BranchAndBoundOneTree_FindTour(g);
 }
 
 static Tour* TwoOpt_Adapter(const Graph* g, void* extra) {
@@ -109,6 +114,11 @@ static Tour* GRASP_Adapter(const Graph* g, void* unused) {
 static Tour* ISPO_Adapter(const Graph* g, void* unused) {
     (void)unused;
     return ISPO_FindTour((Graph*)g);
+}
+
+static Tour* IteratedLocalSearch_Adapter(const Graph* g, void* unused) {
+    (void)unused;
+    return IteratedLocalSearch_FindTour(g);
 }
 
 static Tour* GeneticAlgorithm_Adapter(const Graph* g, void* unused) {

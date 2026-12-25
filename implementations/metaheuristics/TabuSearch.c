@@ -24,6 +24,7 @@
 // F. Glover, "Tabu Search - Part I", ORSA Journal on Computing (1989).
 
 #include "../../TravelingSalesmanProblem.h"
+#include "../../headers/DistanceMatrix.h"
 #include "../../headers/Metaheuristics.h"
 
 #include <stdio.h>
@@ -51,8 +52,9 @@ Tour* TabuSearch_FindTour(const Graph* g) {
     unsigned int* best = malloc(numVertices * sizeof(unsigned int));
     // symmetric "tabu until" matrix over edges (city pairs); 0 = never tabu
     unsigned int* tabu = calloc((size_t)numVertices * numVertices, sizeof(unsigned int));
-    if (!cur || !best || !tabu) {
-        free(cur); free(best); free(tabu); TourDestroy(&nn);
+    double* D = DistanceMatrixBuild(g);
+    if (!cur || !best || !tabu || !D) {
+        free(D); free(cur); free(best); free(tabu); TourDestroy(&nn);
         return NULL;
     }
 
@@ -70,14 +72,14 @@ Tour* TabuSearch_FindTour(const Graph* g) {
 
         for (unsigned int i = 0; i < numVertices - 1; i++) {
             unsigned int a = cur[i], b = cur[i + 1];
-            double dab = GetEdgeWeight(g, a, b);
+            double dab = DIST_AT(D, numVertices, a, b);
             for (unsigned int j = i + 2; j < numVertices; j++) {
                 unsigned int c = cur[j], d = cur[(j + 1) % numVertices];
                 if (i == 0 && j == numVertices - 1) continue; // would reverse whole tour (no-op)
 
-                double dcd = GetEdgeWeight(g, c, d);
-                double dac = GetEdgeWeight(g, a, c);
-                double dbd = GetEdgeWeight(g, b, d);
+                double dcd = DIST_AT(D, numVertices, c, d);
+                double dac = DIST_AT(D, numVertices, a, c);
+                double dbd = DIST_AT(D, numVertices, b, d);
                 if (dab == DBL_MAX || dcd == DBL_MAX || dac == DBL_MAX || dbd == DBL_MAX) continue;
 
                 double delta = (dac + dbd) - (dab + dcd); // 2-Opt: add (a,c),(b,d); remove (a,b),(c,d)
@@ -111,11 +113,11 @@ Tour* TabuSearch_FindTour(const Graph* g) {
     }
 
     Tour* result = TourCreate(numVertices);
-    if (!result) { free(cur); free(best); free(tabu); return NULL; }
+    if (!result) { free(D); free(cur); free(best); free(tabu); return NULL; }
     for (unsigned int i = 0; i < numVertices; i++) result->path[i] = best[i];
     result->path[numVertices] = result->path[0];
     result->cost = bestCost;
 
-    free(cur); free(best); free(tabu);
+    free(D); free(cur); free(best); free(tabu);
     return result;
 }

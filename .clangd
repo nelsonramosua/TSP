@@ -1,0 +1,12 @@
+# Local IDE config (not versioned: listed in .git/info/exclude).
+# The global clangd is Espressif's (riscv32-esp-elf target and ESP headers); override it for this host project.
+# Flags come from build/compile_commands.json (cmake -S src -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON).
+CompileFlags:
+  CompilationDatabase: build
+  Add:
+    - --target=x86_64-linux-gnu
+    - -std=c++20
+    - -I/home/nelson/projects/TSP/headers
+  Remove:
+    - -idirafter
+    - /home/nelson/.espressif/*

@@ -9,6 +9,7 @@
 // You may freely use and change this code, it has no warranty, and it is not necessary to give me credit.
 
 #include "../../TravelingSalesmanProblem.h"
+#include "../../headers/DistanceMatrix.h"
 #include "../../headers/Trace.h"
 
 #include <stdlib.h>
@@ -25,6 +26,9 @@ Tour* NearestNeighbour_FindTour(const Graph* g, unsigned int startVertex) {
     int* visited = (int*) calloc(numVertices, sizeof(int));
     if (!visited) { TourDestroy(&tour); return NULL; }
 
+    double* D = DistanceMatrixBuild(g); // O(1) lookups: GetEdgeWeight() walks a list
+    if (!D) { free(visited); TourDestroy(&tour); return NULL; }
+
     unsigned int currentV = startVertex;
     tour->path[0] = startVertex;
     visited[startVertex] = 1;
@@ -40,7 +44,7 @@ Tour* NearestNeighbour_FindTour(const Graph* g, unsigned int startVertex) {
             // skip cur & visited vert.
             if (v == currentV || visited[v]) continue;
 
-            double weight = GetEdgeWeight(g, currentV, v);
+            double weight = DIST_AT(D, numVertices, currentV, v);
 
             // see if edge is new shortest connection
             if (weight < minWeight) { minWeight = weight; nextV = v; }
@@ -56,24 +60,24 @@ Tour* NearestNeighbour_FindTour(const Graph* g, unsigned int startVertex) {
         } else {
             // only happens if graph is disconnected (should not happen). mind your graph creations!
             fprintf(stderr, "Error: Nearest Neighbour failed to find next unvisited vertex.\n");
-            TourDestroy(&tour); free(visited); return NULL;
+            TourDestroy(&tour); free(visited); free(D); return NULL;
         }
     }
 
     // close tour
     tour->path[pathIndex] = startVertex;
 
-    double finalEdgeWeight = GetEdgeWeight(g, currentV, startVertex);
+    double finalEdgeWeight = DIST_AT(D, numVertices, currentV, startVertex);
 
     // check if final edge is valid
     if (finalEdgeWeight == DBL_MAX) {
         fprintf(stderr, "Error: Nearest Neighbour failed to close the tour (final edge missing).\n");
-        TourDestroy(&tour); free(visited); return NULL;
+        TourDestroy(&tour); free(visited); free(D); return NULL;
     }
 
     tour->cost += finalEdgeWeight;
     TraceEmit(tour->path, numVertices, numVertices, tour->cost); // frame: closed tour
 
-    free(visited);
+    free(visited); free(D);
     return tour;
 }

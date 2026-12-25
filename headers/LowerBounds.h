@@ -15,8 +15,10 @@
 #include "../TravelingSalesmanProblem.h"
 
 // Held-Karp's Lagrangian Relaxation Lower Bound Configuration
-#define MAX_ITERS 200          // number of subgradient iterations
-#define STEP0 1.0              // initial step size factor
-#define FIXED_START_ROOT 0     // fixed start root 
+#define MAX_ITERS 1000         // most subgradient iterations
+#define INITIAL_LAMBDA 2.0     // step size factor...
+#define PATIENCE 20            // ...halved after this many iterations without improvement...
+#define MIN_LAMBDA 1e-4        // ...until it gets this small
+#define FIXED_START_ROOT 0     // fixed start root
 
 #endif // _LOWER_BOUND_HELD_KARP_H_

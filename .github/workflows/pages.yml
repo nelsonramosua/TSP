@@ -6,6 +6,12 @@ on:
     paths:
       - 'docs/**'
       - 'docs/ARCHITECTURE.md'
+      - 'web/**'
+      - 'implementations/**'
+      - 'headers/**'
+      - '*.c'
+      - '*.h'
+      - 'Makefile'
       - '.github/workflows/docs/**'
       - 'README.md'
       - 'CHANGELOG.md'
@@ -32,6 +38,13 @@ jobs:
 
     - name: Setup Pages
       uses: actions/configure-pages@v6
+
+    # zig ships a clang that targets WebAssembly, with a libc
+    - name: Compile the web demo
+      run: |
+        python3 -m venv "$RUNNER_TEMP/zig"
+        "$RUNNER_TEMP/zig/bin/pip" install ziglang==0.17.1
+        make wasm WASM_CC="$RUNNER_TEMP/zig/bin/python -m ziglang cc -target wasm32-wasi"
 
     - name: Prepare docs for Jekyll
       run: |

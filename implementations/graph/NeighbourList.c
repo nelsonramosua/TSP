@@ -37,13 +37,12 @@ NeighbourList* NeighbourListBuild(const Graph* g, unsigned int k) {
     if (!pq) { NeighbourListDestroy(&nl); return NULL; }
 
     for (unsigned int v = 0; v < numVertices; v++) {
-        // push every reachable partner keyed by distance, then pop the k nearest
-        for (unsigned int u = 0; u < numVertices; u++) {
-            if (u == v) continue;
-            double w = GetEdgeWeight(g, v, u);
-            if (w == DBL_MAX) continue; // unreachable: not a candidate
-            PQInsert(pq, u, w);
-        }
+        // push every partner keyed by distance (reading v's whole adjacency row at once), then pop the k nearest
+        unsigned int* adjacent = GraphGetAdjacentsTo(g, v);
+        double* distances = GraphGetDistancesToAdjacents(g, v);
+        unsigned int count = adjacent ? adjacent[0] : 0;
+        for (unsigned int i = 1; distances && i <= count; i++) PQInsert(pq, adjacent[i], distances[i]);
+        free(adjacent); free(distances);
 
         unsigned int stored = 0;
         while (stored < k && !PQIsEmpty(pq)) {

@@ -32,13 +32,13 @@
 unsigned int* findOddVertices(const Graph* g, unsigned int* count);
 
 // computes the Minimum Weight Perfect Matching (MWPM) on the odd-degree subgraph.
-Graph* computeExactMwpm(const Graph* g, unsigned int* odd, unsigned int oddCount);
+Graph* computeExactMwpm(const Graph* g, const unsigned int* odd, unsigned int oddCount);
 
 // finds an Eulerian tour by Hierholzer's alg, optimized for a given edge count matrix.
 unsigned int* findEulerianTourFromEdgeCounts(const int *edgeCntIn, unsigned int N, unsigned int *tourSize);
 
 // converts the Eulerian tour into a Hamiltonian cycle by skipping repeated vertices (shortcut).
-double shortcutEuler(const Graph* g, unsigned int* euler, unsigned int size, unsigned int* hamilton, unsigned int N);
+double shortcutEuler(const Graph* g, const unsigned int* euler, unsigned int size, unsigned int* hamilton, unsigned int N);
 
 // external MST function. go to implementations/mst/Prim_MST.c
 extern Graph* MST_PrimGraph(const Graph* g);
@@ -125,7 +125,7 @@ unsigned int* findOddVertices(const Graph* g, unsigned int* count) {
     return finalOdd ? finalOdd : odd;
 }
 
-Graph* computeExactMwpm(const Graph* g, unsigned int* odd, unsigned int oddCount) {
+Graph* computeExactMwpm(const Graph* g, const unsigned int* odd, unsigned int oddCount) {
     if (oddCount == 0) return GraphCreate(GraphGetNumVertices(g), 0, 1);
     if (oddCount & 1) return NULL; // vert. num must be an even for perfect matching
 
@@ -222,7 +222,7 @@ unsigned int* findEulerianTourFromEdgeCounts(const int *edgeCntIn, unsigned int 
     return res ? res : tour;
 }
 
-double shortcutEuler(const Graph* g, unsigned int* euler, unsigned int size, unsigned int* hamilton, unsigned int numVertices) {
+double shortcutEuler(const Graph* g, const unsigned int* euler, unsigned int size, unsigned int* hamilton, unsigned int numVertices) {
     // array for track unique verts in the Hamiltonian cycle
     int* visited = calloc(numVertices, sizeof(int));
     unsigned int pos = 0;

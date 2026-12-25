@@ -105,7 +105,7 @@ Tour* OrOpt_ImproveTour(const Graph* g, Tour* initialTour) {
                 double removalGain = wA + wB - wAB; // cost freed by pulling the segment out
 
                 // promising insertion points: beside a near neighbour of either segment endpoint.
-                unsigned int ends[2] = { segFirst, segLast };
+                const unsigned int ends[2] = { segFirst, segLast };
                 for (int e = 0; e < 2; e++) {
                     unsigned int count = NeighbourListCount(nl, ends[e]);
                     for (unsigned int t = 0; t < count; t++) {

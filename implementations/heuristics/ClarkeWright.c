@@ -19,6 +19,7 @@
 // https://web.mit.edu/urban_or_book/www/book/chapter6/6.4.12.html
 
 #include "../../TravelingSalesmanProblem.h"
+#include "../../headers/DistanceMatrix.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,11 +57,12 @@ Tour* ClarkeWright_FindTour(const Graph* g) {
     // per-vertex chain state (indexed by vertex id; depot slot unused)
     unsigned int* parent = malloc(numVertices * sizeof(unsigned int));
     unsigned int* degree = calloc(numVertices, sizeof(unsigned int));
-    unsigned int (*link)[2] = malloc(numVertices * sizeof(*link)); // link[v][0..1] = chain neighbours
+    unsigned int (*link)[2] = malloc(numVertices * sizeof(unsigned int[2])); // link[v][0..1] = chain neighbours
     unsigned long maxSavings = (unsigned long)numCustomers * (numCustomers - 1) / 2;
     Saving* savings = malloc(maxSavings * sizeof(Saving));
-    if (!parent || !degree || !link || !savings) {
-        free(parent); free(degree); free(link); free(savings);
+    double* D = DistanceMatrixBuild(g);
+    if (!parent || !degree || !link || !savings || !D) {
+        free(D); free(parent); free(degree); free(link); free(savings);
         return NULL;
     }
 
@@ -70,9 +72,9 @@ Tour* ClarkeWright_FindTour(const Graph* g) {
     unsigned long count = 0;
     for (unsigned int i = 1; i < numVertices; i++)
         for (unsigned int j = i + 1; j < numVertices; j++) {
-            double di = GetEdgeWeight(g, depot, i);
-            double dj = GetEdgeWeight(g, depot, j);
-            double dij = GetEdgeWeight(g, i, j);
+            double di = DIST_AT(D, numVertices, depot, i);
+            double dj = DIST_AT(D, numVertices, depot, j);
+            double dij = DIST_AT(D, numVertices, i, j);
             if (di == DBL_MAX || dj == DBL_MAX || dij == DBL_MAX) continue; // unlinkable pair
             savings[count++] = (Saving){ i, j, di + dj - dij };
         }
@@ -91,10 +93,10 @@ Tour* ClarkeWright_FindTour(const Graph* g) {
 
     // stitch the resulting chains into one tour: depot, then each chain end-to-end, back to depot
     Tour* tour = TourCreate(numVertices);
-    if (!tour) { free(parent); free(degree); free(link); free(savings); return NULL; }
+    if (!tour) { free(D); free(parent); free(degree); free(link); free(savings); return NULL; }
 
     int* visited = calloc(numVertices, sizeof(int));
-    if (!visited) { TourDestroy(&tour); free(parent); free(degree); free(link); free(savings); return NULL; }
+    if (!visited) { TourDestroy(&tour); free(D); free(parent); free(degree); free(link); free(savings); return NULL; }
 
     unsigned int idx = 0;
     tour->path[idx++] = depot;
@@ -123,12 +125,12 @@ Tour* ClarkeWright_FindTour(const Graph* g) {
     // compute the tour cost
     double totalCost = 0.0;
     for (unsigned int e = 0; e < numVertices; e++) {
-        double w = GetEdgeWeight(g, tour->path[e], tour->path[e + 1]);
+        double w = DIST_AT(D, numVertices, tour->path[e], tour->path[e + 1]);
         if (w == DBL_MAX) { totalCost = DBL_MAX; break; }
         totalCost += w;
     }
     tour->cost = totalCost;
 
-    free(visited); free(parent); free(degree); free(link); free(savings);
+    free(D); free(visited); free(parent); free(degree); free(link); free(savings);
     return tour;
 }

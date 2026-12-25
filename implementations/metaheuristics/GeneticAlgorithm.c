@@ -29,6 +29,8 @@
 // Verified: with a fixed seed this produces output bit-identical to the previous implementation (+ the same tie-break).
 
 #include "../../TravelingSalesmanProblem.h"
+#include "../../headers/DistanceMatrix.h"
+#include "../../headers/LocalSearch.h"
 #include "../../headers/Metaheuristics.h"
 #include "../../headers/Trace.h"
 
@@ -57,7 +59,7 @@ typedef struct Population {
 // Forward Declarations
 static Population* AllocPopulation(unsigned int numVertices);
 static Population* InitializePopulation(unsigned int numVertices);
-static void CalculateFitness(const Graph* g, Population* pop);
+static void CalculateFitness(const LocalSearch* s, Population* pop);
 static const Individual* SelectParent(const Population* pop);
 static void Mutate(Individual* individual, unsigned int numVertices);
 static void Crossover(const Individual* parent1, const Individual* parent2,
@@ -68,29 +70,32 @@ static void DestroyPopulation(Population* pop);
 Tour* GeneticAlgorithm_FindTour(const Graph* g) {
     unsigned int numVertices = GraphGetNumVertices(g);
     if (numVertices < 2) return NULL;
+    if (numVertices < 4) return NearestNeighbour_FindTour(g, 0); // at most one distinct tour
+
+    LocalSearch* search = LocalSearchCreate(g);
+    if (!search) return NULL;
 
     // init Population
     Population* population = InitializePopulation(numVertices);
-    if (!population) return NULL;
+    if (!population) { LocalSearchDestroy(&search); return NULL; }
 
     // second, pre-allocated population we ping-pong into each generation (paths are overwritten every generation, so their initial contents don't matter).
     Population* bufferPop = AllocPopulation(numVertices);
-    if (!bufferPop) { DestroyPopulation(population); return NULL; }
+    if (!bufferPop) { LocalSearchDestroy(&search); DestroyPopulation(population); return NULL; }
 
     // reused scratch buffer for Order Crossover (avoids a calloc per offspring).
     int* isUsed = malloc(numVertices * sizeof(int));
-    if (!isUsed) { DestroyPopulation(population); DestroyPopulation(bufferPop); return NULL; }
+    if (!isUsed) { LocalSearchDestroy(&search); DestroyPopulation(population); DestroyPopulation(bufferPop); return NULL; }
 
-    CalculateFitness(g, population);
+    CalculateFitness(search, population);
     SortPopulation(population, numVertices);
 
     // track best tour found (own buffer, reused via memcpy on improvement)
     Individual bestOverall;
     bestOverall.path = malloc(numVertices * sizeof(unsigned int));
-    if (!bestOverall.path) { free(isUsed); DestroyPopulation(population); DestroyPopulation(bufferPop); return NULL; }
+    if (!bestOverall.path) { LocalSearchDestroy(&search); free(isUsed); DestroyPopulation(population); DestroyPopulation(bufferPop); return NULL; }
     memcpy(bestOverall.path, population->individuals[0].path, numVertices * sizeof(unsigned int));
     bestOverall.cost = population->individuals[0].cost;
-    bestOverall.fitness = population->individuals[0].fitness;
 
     // evolution loop
     for (unsigned int generation = 0; generation < GA_NUM_GENERATIONS; generation++) {
@@ -113,8 +118,16 @@ Tour* GeneticAlgorithm_FindTour(const Graph* g) {
             if (((double)rand() / RAND_MAX) < GA_MUTATION_RATE) Mutate(offspring, numVertices);
         }
 
+        // memetic step: improve a few offspring (their order is random, so the first ones will do)
+        for (unsigned int i = 0; i < GA_LOCAL_SEARCHES; i++) {
+            unsigned int* path = bufferPop->individuals[GA_ELITISM_COUNT + i].path;
+            LocalSearchSetTour(search, path);
+            LocalSearchDescend(search);
+            memcpy(path, search->tour, numVertices * sizeof(unsigned int));
+        }
+
         // eval new population and sort, then swap buffers (no free/realloc of paths)
-        CalculateFitness(g, bufferPop);
+        CalculateFitness(search, bufferPop);
         SortPopulation(bufferPop, numVertices);
 
         Population* tmp = population; population = bufferPop; bufferPop = tmp;
@@ -123,7 +136,6 @@ Tour* GeneticAlgorithm_FindTour(const Graph* g) {
         if (population->individuals[0].cost < bestOverall.cost) {
             memcpy(bestOverall.path, population->individuals[0].path, numVertices * sizeof(unsigned int));
             bestOverall.cost = population->individuals[0].cost;
-            bestOverall.fitness = population->individuals[0].fitness;
         }
         TraceEmit(bestOverall.path, numVertices, numVertices, bestOverall.cost); // frame: best-so-far each generation
     }
@@ -131,7 +143,7 @@ Tour* GeneticAlgorithm_FindTour(const Graph* g) {
     // finalize and return
     Tour* finalTour = TourCreate(numVertices);
     if (!finalTour) {
-        free(bestOverall.path); free(isUsed);
+        LocalSearchDestroy(&search); free(bestOverall.path); free(isUsed);
         DestroyPopulation(population); DestroyPopulation(bufferPop);
         return NULL;
     }
@@ -140,7 +152,7 @@ Tour* GeneticAlgorithm_FindTour(const Graph* g) {
     finalTour->path[numVertices] = finalTour->path[0]; // close cycle
     finalTour->cost = bestOverall.cost;
 
-    free(bestOverall.path); free(isUsed);
+    LocalSearchDestroy(&search); free(bestOverall.path); free(isUsed);
     DestroyPopulation(population); DestroyPopulation(bufferPop);
 
     return finalTour;
@@ -194,8 +206,8 @@ static Population* InitializePopulation(unsigned int numVertices) {
 
 
 // Calcs cost & fitness of individuals in population (cost computed directly over the path, closing the cycle via wraparound -- no temp Tour allocation).
-static void CalculateFitness(const Graph* g, Population* pop) {
-    unsigned int numVertices = GraphGetNumVertices(g);
+static void CalculateFitness(const LocalSearch* s, Population* pop) {
+    unsigned int numVertices = s->n;
     for (unsigned int i = 0; i < pop->numIndividuals; i++) {
         Individual* ind = &pop->individuals[i];
         double totalCost = 0.0;
@@ -204,8 +216,8 @@ static void CalculateFitness(const Graph* g, Population* pop) {
         for (unsigned int j = 0; j < numVertices; j++) {
             unsigned int vA = ind->path[j];
             unsigned int vB = ind->path[(j + 1) % numVertices]; // wraparound closes the tour
-            double edgeCost = GetEdgeWeight(g, vA, vB);
-            if (edgeCost == DBL_MAX) { totalCost = DBL_MAX; reachable = 0; break; }
+            double edgeCost = DIST_AT(s->D, numVertices, vA, vB);
+            if (edgeCost >= s->penalty) { totalCost = DBL_MAX; reachable = 0; break; }
             totalCost += edgeCost;
         }
 

@@ -9,9 +9,14 @@
 #include "TravelingSalesmanProblem.h"
 #include "headers/GraphFactory.h"
 #include "headers/TSPTest.h"
+#include "headers/Timer.h"
 
+// cppcheck-suppress constParameter
 int main(int argc, char* argv[]) {
-    srand(time(NULL));
+    // ./TSP_COMPARISON [count] [seed]: the seed is printed, so that any run can be repeated.
+    unsigned int seed = argc > 2 ? (unsigned int)strtoul(argv[2], NULL, 10) : (unsigned int)time(NULL);
+    srand(seed);
+    printf("Seed: %u\n", seed);
 
     GraphTestCase tests[] = {
         {CreateGraphAula, "Graph Aula", -1},
@@ -73,12 +78,12 @@ static void testRunNamedGraph(GraphTestCase testCase) {
     NamedGraphDestroy(&namedGraph);
 }
 
-static void runTSPAlgorithms(NamedGraph* namedGraph, const char* graphName, double actualCost, Tour* heldKarpTour) {
+static void runTSPAlgorithms(NamedGraph* namedGraph, const char* graphName, double actualCost, const Tour* heldKarpTour) {
     if (!namedGraph) return;
 
     printf("\n\n\t\tTESTING GRAPH: %s\n", graphName);
 
-    Graph* g = namedGraph->g;
+    const Graph* g = namedGraph->g;
     unsigned int numVertices = GraphGetNumVertices(g);
 
     Tour* nearestNeighbourTour = NULL;
@@ -101,10 +106,14 @@ static void runTSPAlgorithms(NamedGraph* namedGraph, const char* graphName, doub
     executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
         .tspFun = BranchAndBound_Adapter, .name = "Branch & Bound", .maxVertices = 15, .extra = NULL });
 
+    // 0.8. Branch & Bound on 1-tree bounds (exact)
+    executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
+        .tspFun = BranchAndBoundOneTree_Adapter, .name = "Branch & Bound (1-tree)", .maxVertices = 70, .extra = NULL });
+
     // 1. Held-Karp (only for GraphGetNumVertices(ng->g) <= 20)
     printf("\n[Held-Karp]\n");
     if (heldKarpTour) TourDisplay(heldKarpTour);
-    else printf("Disabled because graph has too many vertices (%u > %u) and it would be too slow.\n", numVertices, 20);
+    else printf("Disabled because graph has too many vertices (%u > 20) and it would be too slow.\n", numVertices);
 
     // 2. Nearest Neighbour (called directly to keep nearestNeighbourTour)
     printf("\n[Nearest Neighbour Heuristic]\n");
@@ -120,25 +129,19 @@ static void runTSPAlgorithms(NamedGraph* namedGraph, const char* graphName, doub
         Tour * twoOptTour = TourDeepCopy(nearestNeighbourTour);
         executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
             .tspFun = TwoOpt_Adapter, .name = "2-Opt Improvement", .maxVertices = 0, .extra = twoOptTour });
-    }
 
-    // 3.1. Or-Opt Improvement (based on Nearest Neighbour)
-    if (nearestNeighbourTour) {
+        // 3.1. Or-Opt Improvement (based on Nearest Neighbour)
         Tour* orOptTour = TourDeepCopy(nearestNeighbourTour);
         executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
             .tspFun = OrOpt_Adapter, .name = "Or-Opt Improvement", .maxVertices = 0, .extra = orOptTour });
-    }
 
-    // 3.2. 3-Opt Improvement (based on Nearest Neighbour)
-    if (nearestNeighbourTour) {
+        // 3.2. 3-Opt Improvement (based on Nearest Neighbour)
         // gated (cubic per pass): only copy the seed when it will actually run, else executeDisplay leaks it
-        Tour* threeOptTour = (numVertices <= 60) ? TourDeepCopy(nearestNeighbourTour) : NULL;
+        Tour* threeOptTour = (numVertices <= 100) ? TourDeepCopy(nearestNeighbourTour) : NULL;
         executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
-            .tspFun = ThreeOpt_Adapter, .name = "3-Opt Improvement", .maxVertices = 60, .extra = threeOptTour });
-    }
+            .tspFun = ThreeOpt_Adapter, .name = "3-Opt Improvement", .maxVertices = 100, .extra = threeOptTour });
 
-    // 3.3. Lin-Kernighan Improvement (based on Nearest Neighbour)
-    if (nearestNeighbourTour) {
+        // 3.3. Lin-Kernighan Improvement (based on Nearest Neighbour)
         Tour* lkTour = TourDeepCopy(nearestNeighbourTour);
         executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
             .tspFun = LinKernighan_Adapter, .name = "Lin-Kernighan Improvement", .maxVertices = 0, .extra = lkTour });
@@ -182,7 +185,7 @@ static void runTSPAlgorithms(NamedGraph* namedGraph, const char* graphName, doub
 
     // 8.5. Tabu Search
     executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
-        .tspFun = TabuSearch_Adapter, .name = "Tabu Search", .maxVertices = 60, .extra = NULL });
+        .tspFun = TabuSearch_Adapter, .name = "Tabu Search", .maxVertices = 100, .extra = NULL });
 
     // 8.7. GRASP (randomized-greedy construction + 2-Opt, multi-start)
     executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
@@ -192,9 +195,13 @@ static void runTSPAlgorithms(NamedGraph* namedGraph, const char* graphName, doub
     executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
         .tspFun = ISPO_Adapter, .name = "ISPO", .maxVertices = 100, .extra = NULL });
 
+    // 8.9. Iterated Local Search (2-Opt + Or-Opt, kicked by segment exchanges)
+    executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
+        .tspFun = IteratedLocalSearch_Adapter, .name = "Iterated Local Search", .maxVertices = 0, .extra = NULL });
+
     // 9. Genetic Algorithm
     executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
-        .tspFun = GeneticAlgorithm_Adapter, .name = "Genetic Algorithm Optimization", .maxVertices = 55, .extra = NULL });
+        .tspFun = GeneticAlgorithm_Adapter, .name = "Genetic Algorithm Optimization", .maxVertices = 100, .extra = NULL });
 
     printf("TESTING COMPLETE: %s\n", graphName);
 }
@@ -208,11 +215,14 @@ static void executeDisplay(NamedGraph* namedGraph, unsigned int numVertices, TSP
         return;
     }
 
+    double start = TimerNow();
     Tour* tour = algorithm.tspFun(namedGraph->g, algorithm.extra);
+    double seconds = TimerNow() - start;
     if (!tour) return;
 
     TourMapCityNames(tour, namedGraph);
     TourInvariant(tour, numVertices);
     TourDisplay(tour);
+    printf("  Time: %.4f s\n", seconds);
     TourDestroy(&tour);
 }
