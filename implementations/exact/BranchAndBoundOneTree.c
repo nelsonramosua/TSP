@@ -26,6 +26,7 @@
 
 #include "../../TravelingSalesmanProblem.h"
 #include "../../headers/DistanceMatrix.h"
+#include "../../headers/OneTree.h"
 #include "../../headers/Trace.h"
 
 #include <math.h>
@@ -43,7 +44,7 @@
 
 typedef struct {
     unsigned int n;
-    const double* D;
+    double* D;
     double* key;                // n*n: D, shifted down by a big constant for IN edges, NO_EDGE for OUT ones (drives the tree's edge choices)
     unsigned char* state;       // n*n: FREE / IN / OUT
     double inBonus;             // that big constant
@@ -395,45 +396,80 @@ static void branch(Search* s, const double* parentPi, unsigned int iterations) {
     free(pi);
 }
 
+static void searchFree(Search* s) {
+    free(s->D); free(s->key); free(s->state); free(s->degIn); free(s->degAvail); free(s->trail); free(s->dist);
+    free(s->near); free(s->inTree); free(s->rest); free(s->live); free(s->liveCount); free(s->edges); free(s->degree); free(s->direction); free(s->bestPath);
+}
+
+// allocates everything, and takes the edges the graph lacks as OUT; returns 0 if out of memory (still call searchFree)
+static int searchInit(Search* s, const Graph* g) {
+    unsigned int n = GraphGetNumVertices(g);
+    size_t nn = (size_t)n * n;
+    double* D = DistanceMatrixBuild(g);
+    *s = (Search){ .n = n, .D = D, .best = DBL_MAX, .minImprovement = 1.0 };
+    s->key = malloc(nn * sizeof(double));
+    s->state = calloc(nn, 1);
+    s->degIn = calloc(n, sizeof(unsigned int));
+    s->degAvail = calloc(n, sizeof(unsigned int));
+    s->trail = malloc(nn / 2 * sizeof(*s->trail));
+    s->dist = malloc(n * sizeof(double));
+    s->near = malloc(n * sizeof(unsigned int));
+    s->inTree = malloc(n);
+    s->rest = malloc(n * sizeof(unsigned int));
+    s->live = malloc(nn * sizeof(unsigned int));
+    s->liveCount = malloc(n * sizeof(unsigned int));
+    s->edges = malloc(n * sizeof(*s->edges));
+    s->degree = malloc(n * sizeof(unsigned int));
+    s->direction = malloc(n * sizeof(double));
+    s->bestPath = malloc(n * sizeof(unsigned int));
+    if (!D || !s->key || !s->state || !s->degIn || !s->degAvail || !s->trail || !s->dist || !s->near || !s->inTree || !s->rest || !s->live
+        || !s->liveCount || !s->edges || !s->degree || !s->direction || !s->bestPath) return 0;
+
+    double maxWeight = 0.0;
+    for (unsigned int a = 0; a < n; a++)
+        for (unsigned int b = 0; b < n; b++) {
+            size_t ab = (size_t)a * n + b;
+            if (a == b || D[ab] == DBL_MAX) { s->key[ab] = NO_EDGE; s->state[ab] = OUT; continue; }
+            s->key[ab] = D[ab];
+            s->degAvail[a]++;
+            if (D[ab] > maxWeight) maxWeight = D[ab];
+            if (D[ab] != floor(D[ab])) s->minImprovement = 0.0;
+        }
+    s->inBonus = 1e6 * (maxWeight + 1.0);
+    return 1;
+}
+
+int OneTree_UsefulEdges(const Graph* g, double upperBound, unsigned char* useful) {
+    Search s;
+    unsigned int n = GraphGetNumVertices(g);
+    double* pi = calloc(3 * (size_t)n, sizeof(double));
+    int ok = searchInit(&s, g) && pi, open = 0;
+    if (ok) {
+        s.best = upperBound;
+        open = 1;
+        for (unsigned int v = 0; v < n && open; v++) open = propagate(&s, v);
+        listLiveEdges(&s);
+        open = open && ascend(&s, pi, pi + n, ROOT_ITERATIONS) && fixByReducedCost(&s, pi, oneTree(&s, pi), pi + 2 * (size_t)n);
+        // (if a tour turned up on the way that beats upperBound, leave it for the caller to find: keep every edge)
+        int beaten = s.best < upperBound;
+        for (size_t i = 0; i < (size_t)n * n; i++) useful[i] = beaten ? s.D[i] != DBL_MAX && i % (n + 1) != 0 : open && s.state[i] != OUT;
+        open = open || beaten;
+        ok = !s.outOfMemory;
+    }
+    searchFree(&s);
+    free(pi);
+    return !ok ? -1 : open;
+}
+
 Tour* BranchAndBoundOneTree_FindTour(const Graph* g) {
     unsigned int n = GraphGetNumVertices(g);
     if (n < 2) return NULL;
     if (n < 4) return NearestNeighbour_FindTour(g, 0); // at most one distinct tour
 
-    size_t nn = (size_t)n * n;
-    double* D = DistanceMatrixBuild(g);
+    Search s;
     double* pi = calloc(n, sizeof(double));
-    Search s = { .n = n, .D = D, .best = DBL_MAX, .minImprovement = 1.0 };
-    s.key = malloc(nn * sizeof(double));
-    s.state = calloc(nn, 1);
-    s.degIn = calloc(n, sizeof(unsigned int));
-    s.degAvail = calloc(n, sizeof(unsigned int));
-    s.trail = malloc(nn / 2 * sizeof(*s.trail));
-    s.dist = malloc(n * sizeof(double));
-    s.near = malloc(n * sizeof(unsigned int));
-    s.inTree = malloc(n);
-    s.rest = malloc(n * sizeof(unsigned int));
-    s.live = malloc(nn * sizeof(unsigned int));
-    s.liveCount = malloc(n * sizeof(unsigned int));
-    s.edges = malloc(n * sizeof(*s.edges));
-    s.degree = malloc(n * sizeof(unsigned int));
-    s.direction = malloc(n * sizeof(double));
-    s.bestPath = malloc(n * sizeof(unsigned int));
-
     Tour* tour = NULL;
-    if (D && pi && s.key && s.state && s.degIn && s.degAvail && s.trail && s.dist && s.near && s.inTree && s.rest && s.live && s.liveCount && s.edges && s.degree && s.direction && s.bestPath) {
-        double maxWeight = 0.0;
-        for (unsigned int a = 0; a < n; a++)
-            for (unsigned int b = 0; b < n; b++) {
-                size_t ab = (size_t)a * n + b;
-                if (a == b || D[ab] == DBL_MAX) { s.key[ab] = NO_EDGE; s.state[ab] = OUT; continue; }
-                s.key[ab] = D[ab];
-                s.degAvail[a]++;
-                if (D[ab] > maxWeight) maxWeight = D[ab];
-                if (D[ab] != floor(D[ab])) s.minImprovement = 0.0;
-            }
-        s.inBonus = 1e6 * (maxWeight + 1.0);
-
+    if (searchInit(&s, g) && pi) {
         // a strong incumbent is what makes the bounds prune
         Tour* start = IteratedLocalSearch_FindTour(g);
         if (start) {
@@ -455,8 +491,7 @@ Tour* BranchAndBoundOneTree_FindTour(const Graph* g) {
             tour->cost = s.best;
         }
     }
-
-    free(D); free(pi); free(s.key); free(s.state); free(s.degIn); free(s.degAvail); free(s.trail); free(s.dist);
-    free(s.near); free(s.inTree); free(s.rest); free(s.live); free(s.liveCount); free(s.edges); free(s.degree); free(s.direction); free(s.bestPath);
+    searchFree(&s);
+    free(pi);
     return tour;
 }

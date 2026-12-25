@@ -15,6 +15,7 @@
 #include "../headers/ATSP.h"
 #include "../headers/CVRP.h"
 #include "../headers/GraphFactory.h"
+#include "../headers/LocalSearch.h"
 #include "../headers/Timer.h"
 #include "../headers/TSPLIB.h"
 
@@ -180,6 +181,28 @@ static void testRobustness(void) {
 }
 
 static void testILS(void) {
+    // the local search's own accounting: what it says it gained, and undoing it
+    for (unsigned int seed = 1; seed <= 60; seed++) {
+        unsigned int n = 4 + seed;
+        Graph* g = randomGraph(n, seed % 2 ? EUCLIDEAN_REAL : EUCLIDEAN_INT, seed);
+        LocalSearch* s = LocalSearchCreate(g);
+        unsigned int path[64], before[64];
+        for (unsigned int i = 0; i < n; i++) path[i] = i;
+        for (unsigned int i = n - 1; i > 0; i--) { unsigned int j = (unsigned int)rand() % (i + 1), c = path[i]; path[i] = path[j]; path[j] = c; }
+        double cost = LocalSearchSetTour(s, path);
+        cost -= LocalSearchDescend(s);
+        CHECK(near(cost, LocalSearchCost(s)), "descend n=%u: says %f, is %f", n, cost, LocalSearchCost(s));
+        memcpy(before, s->tour, n * sizeof(unsigned int));
+        LocalSearchCheckpoint(s);
+        double delta = LocalSearchKick(s);
+        delta -= LocalSearchDescend(s);
+        CHECK(near(cost + delta, LocalSearchCost(s)), "kick n=%u", n);
+        LocalSearchRollback(s);
+        CHECK(!memcmp(before, s->tour, n * sizeof(unsigned int)), "rollback n=%u", n);
+        LocalSearchDestroy(&s);
+        GraphDestroy(&g);
+    }
+
     // small enough to know the optimum: with this many kicks ILS must find it
     for (int kind = 0; kind < SPARSE; kind++)
         for (unsigned int seed = 1; seed <= 6; seed++) {

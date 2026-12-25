@@ -41,8 +41,8 @@
 
 // Configuration for the shared local search (LocalSearch.c: Lin-Kernighan + Or-Opt)
 #define LS_LIST_SIZE 10            // candidate-list size per vertex
-#define LK_MAX_DEPTH 3             // longest chain of exchanges
-#define LK_BREADTHS {5, 3, 1}      // alternatives tried at each level of a chain
+#define LK_MAX_DEPTH 4             // edges added before closing the tour: moves exchange up to one more than this
+#define LK_BREADTHS {5, 3, 2, 1}   // alternatives followed at each level
 #define LK_MAX_BREADTH 5           // the largest of them
 
 // Configuration for Tabu Search (TS)
