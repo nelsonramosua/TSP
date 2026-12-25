@@ -399,6 +399,7 @@ static void testVRPTW(void) {
         CHECK(CVRPSolutionInvariant(&in, rr) && near(rr->cost, best[sets - 1]), "vrptw seed=%u: %f, optimum %f", seed, rr ? rr->cost : -1, best[sets - 1]);
         CVRPSolutionDestroy(&savings); CVRPSolutionDestroy(&rr);
 
+        // cppcheck-suppress unreadVariable
         due[1] = ready[1] = 0.0; // cannot be reached in time
         CHECK(CVRP_ClarkeWright(&in) == NULL, "impossible time window accepted");
         GraphDestroy(&g);
@@ -431,6 +432,7 @@ static void testCVRP(void) {
         CHECK(CVRPSolutionInvariant(&in, rr) && near(rr->cost, optimum), "ruin & recreate seed=%u: %f, optimum %f", seed, rr ? rr->cost : -1, optimum);
         CVRPSolutionDestroy(&savings); CVRPSolutionDestroy(&rr);
 
+        // cppcheck-suppress unreadVariable
         demand[n - 1] = in.capacity + 1; // cannot be served
         CHECK(CVRP_ClarkeWright(&in) == NULL && CVRP_RuinRecreate(&in, 10, 0) == NULL, "overweight customer accepted");
         GraphDestroy(&g);
@@ -479,7 +481,9 @@ static void testCli(void) {
     char* saveB;
     strtok_r(out, "\n", &saveA); // skip the header
     strtok_r(again, "\n", &saveB);
+    // cppcheck-suppress constVariablePointer
     char* a = strtok_r(NULL, "\n", &saveA);
+    // cppcheck-suppress constVariablePointer
     char* b = strtok_r(NULL, "\n", &saveB);
     unsigned int rows = 0;
     for (; a && b; a = strtok_r(NULL, "\n", &saveA), b = strtok_r(NULL, "\n", &saveB), rows++) {
@@ -512,6 +516,7 @@ static void testCli(void) {
     }
 }
 
+// cppcheck-suppress constParameter
 int main(int argc, char* argv[]) {
     static const struct { const char* name; void (*run)(void); } groups[] = {
         {"parser", testParser}, {"exact", testExact}, {"heuristics", testHeuristics}, {"robustness", testRobustness},

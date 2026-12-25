@@ -15,7 +15,7 @@ An educational implementation of **algorithms** to solve the Traveling Salesman 
 
 ## Links
 
-- **[Interactive demo]({{ "/demo/" | relative_url }})**: place cities and watch the algorithms run in your browser
+- **[Interactive demo]({{ "/demo/" | relative_url }})**: place cities and watch the algorithms run in your browser, or race two of them
 - [GitHub Repository](https://github.com/nelsonramosua/TSP)
 - [README]({{ "/README.html" | relative_url }})
 - [Architecture]({{ "/ARCHITECTURE.html" | relative_url }})
@@ -44,16 +44,16 @@ An educational implementation of **algorithms** to solve the Traveling Salesman 
 | 2-Opt Improvement | Meta-heuristic | O(N × k) per pass (candidate lists) |
 | Or-Opt Improvement | Meta-heuristic | O(N × k) per pass (candidate lists) |
 | 3-Opt Improvement | Meta-heuristic | O(N³) |
-| Lin-Kernighan | Meta-heuristic | O(N²) per pass |
+| Lin-Kernighan | Meta-heuristic | O(N) per move at worst |
 | Simulated Annealing | Meta-heuristic | O(N³ × multiplier) |
 | Ant Colony Optimization | Meta-heuristic | O(N³ × iterations) |
 | Genetic Algorithm | Meta-heuristic | O(N² × gen × pop) |
 | Tabu Search | Meta-heuristic | O(N² × iterations) |
-| GRASP | Meta-heuristic | O(iterations × (N² + 2-Opt)) |
+| GRASP | Meta-heuristic | O(iterations × (N² + descent)) |
 | Iterated Local Search | Meta-heuristic | O(N) per kick |
 | ISPO | Meta-heuristic | O(particles × iterations × N²) |
 
-Plus two lower bound utilities: **MST Lower Bound** and **Held-Karp Lagrangian Relaxation**, and a solver for the **capacitated vehicle routing problem** (CVRP).
+Plus two lower bound utilities: **MST Lower Bound** and **Held-Karp Lagrangian Relaxation**, and solvers for the **asymmetric TSP** and the **capacitated vehicle routing problem** (CVRP), with or without time windows.
 
 ---
 

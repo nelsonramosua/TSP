@@ -64,11 +64,11 @@ typedef struct {
 } Task;
 
 typedef struct {
-    enum { SOLVED, NO_SOLUTION, WRONG_SOLUTION, CRASHED } status;
     double cost, seconds;
-    unsigned int length;
     unsigned int* sequence;     // the tour's n cities; for a CVRP, each route's customers followed by the depot
-} Result;
+    unsigned int length;
+    enum { SOLVED, NO_SOLUTION, WRONG_SOLUTION, CRASHED } status;
+} Result; // (in this order it has no padding, whose bytes would reach the workers' files uninitialised)
 
 static void usage(FILE* out) {
     fprintf(out,
@@ -201,16 +201,16 @@ static Tour* runAlgorithm(const Algorithm* a, const Graph* g, double limit) {
     if (a->solveFor) return a->solveFor(g, limit);
 
     Tour* best = NULL;
-    double start = TimerNow(), before = start, now;
-    do {
+    double start = TimerNow(), before = start;
+    while (1) {
         Tour* t = a->solve(g);
         if (t && (!best || t->cost < best->cost)) { Tour* previous = best; best = t; t = previous; }
         TourDestroy(&t);
-        now = TimerNow();
+        double now = TimerNow();
         double last = now - before;
         before = now;
         if (now - start + last > limit) break; // another one would not fit
-    } while (1);
+    }
     return best;
 }
 

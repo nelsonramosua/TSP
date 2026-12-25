@@ -12,17 +12,21 @@
 
 #include "../TravelingSalesmanProblem.h"
 #include "../headers/AlgorithmRegistry.h"
+#include "../headers/CVRP.h"
 #include "../headers/Trace.h"
 
 #include <math.h>
 
 #define MAX_CITIES 200
 #define MAX_FRAMES 1024 // even
+#define MAX_LENGTH (2 * MAX_CITIES) // of a frame: CVRP routes repeat the depot (see Trace.h)
+#define CVRP_DEMO_ITERATIONS 60000
 
 #define EXPORT(name) __attribute__((export_name(#name))) name
 
 static double coords[2 * MAX_CITIES];
-static unsigned int paths[MAX_FRAMES][MAX_CITIES];
+static unsigned int demands[MAX_CITIES]; // CVRP only; city 0 is the depot
+static unsigned int paths[MAX_FRAMES][MAX_LENGTH];
 static unsigned int counts[MAX_FRAMES]; // cities in the frame; fewer than N while a tour is under construction
 static double costs[MAX_FRAMES];
 static unsigned int numFrames, keepEvery, seen;
@@ -44,6 +48,7 @@ static void store(const unsigned int* path, unsigned int count, double cost) {
 
 static void onFrame(const unsigned int* path, unsigned int count, unsigned int n, double cost, void* ctx) {
     (void)n; (void)ctx;
+    if (count > MAX_LENGTH) return;
     if (seen++ % keepEvery == 0) store(path, count, cost);
 }
 
@@ -59,25 +64,57 @@ unsigned int* EXPORT(demo_frame_path)(unsigned int f) { return paths[f]; }
 unsigned int EXPORT(demo_frame_count)(unsigned int f) { return counts[f]; }
 double EXPORT(demo_frame_cost)(unsigned int f) { return costs[f]; }
 
-// Returns the number of frames recorded (the last one is the final tour), or 0 on failure.
-unsigned int EXPORT(demo_solve)(unsigned int algorithm, unsigned int n, unsigned int seed) {
-    if (algorithm >= NUM_ALGORITHMS || n < 3 || n > MAX_CITIES) return 0;
-    Graph* g = GraphCreate(n, 0, 1);
-    if (!g) return 0;
-    for (unsigned int i = n; i-- > 0;) // downwards: see TSPLIB.c
+unsigned int* EXPORT(demo_demands)(void) { return demands; }
+
+static Graph* buildGraph(unsigned int n) {
+    Graph* g = n >= 3 && n <= MAX_CITIES ? GraphCreate(n, 0, 1) : NULL;
+    for (unsigned int i = n; g && i-- > 0;) // downwards: see TSPLIB.c
         for (unsigned int j = n; j-- > i + 1;)
             GraphAddWeightedEdge(g, i, j, hypot(coords[2 * i] - coords[2 * j], coords[2 * i + 1] - coords[2 * j + 1]));
+    return g;
+}
 
+static void startRecording(unsigned int seed) {
     numFrames = seen = 0;
     keepEvery = 1;
     srand(seed);
     TraceSet(onFrame, NULL);
+}
+
+// Returns the number of frames recorded (the last one is the final tour), or 0 on failure.
+unsigned int EXPORT(demo_solve)(unsigned int algorithm, unsigned int n, unsigned int seed) {
+    Graph* g = algorithm < NUM_ALGORITHMS ? buildGraph(n) : NULL;
+    if (!g) return 0;
+    startRecording(seed);
     Tour* t = ALGORITHMS[algorithm].solve(g);
     TraceSet(NULL, NULL);
 
     if (t) store(t->path, n, t->cost);
     else numFrames = 0;
     TourDestroy(&t);
+    GraphDestroy(&g);
+    return numFrames;
+}
+
+// The same for vehicle routing. improve: 0 = savings only, 1 = savings, then ruin & recreate.
+unsigned int EXPORT(demo_solve_cvrp)(int improve, unsigned int n, unsigned int capacity, unsigned int seed) {
+    Graph* g = buildGraph(n);
+    if (!g) return 0;
+    CVRPInstance in = { .g = g, .demand = demands, .capacity = capacity };
+    startRecording(seed);
+    CVRPSolution* s = improve ? CVRP_RuinRecreate(&in, CVRP_DEMO_ITERATIONS, 0.0) : CVRP_ClarkeWright(&in);
+    TraceSet(NULL, NULL);
+
+    if (s) {
+        unsigned int path[MAX_LENGTH], count = 0;
+        path[count++] = in.depot;
+        for (unsigned int r = 0; r < s->numRoutes; r++) {
+            for (unsigned int i = s->start[r]; i < s->start[r + 1]; i++) path[count++] = s->customers[i];
+            path[count++] = in.depot;
+        }
+        store(path, count, s->cost);
+    } else numFrames = 0;
+    CVRPSolutionDestroy(&s);
     GraphDestroy(&g);
     return numFrames;
 }

@@ -11,6 +11,7 @@
 #include "headers/TSPTest.h"
 #include "headers/Timer.h"
 
+// cppcheck-suppress constParameter
 int main(int argc, char* argv[]) {
     // ./TSP_COMPARISON [count] [seed]: the seed is printed, so that any run can be repeated.
     unsigned int seed = argc > 2 ? (unsigned int)strtoul(argv[2], NULL, 10) : (unsigned int)time(NULL);
@@ -136,9 +137,9 @@ static void runTSPAlgorithms(NamedGraph* namedGraph, const char* graphName, doub
 
         // 3.2. 3-Opt Improvement (based on Nearest Neighbour)
         // gated (cubic per pass): only copy the seed when it will actually run, else executeDisplay leaks it
-        Tour* threeOptTour = (numVertices <= 60) ? TourDeepCopy(nearestNeighbourTour) : NULL;
+        Tour* threeOptTour = (numVertices <= 100) ? TourDeepCopy(nearestNeighbourTour) : NULL;
         executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
-            .tspFun = ThreeOpt_Adapter, .name = "3-Opt Improvement", .maxVertices = 60, .extra = threeOptTour });
+            .tspFun = ThreeOpt_Adapter, .name = "3-Opt Improvement", .maxVertices = 100, .extra = threeOptTour });
 
         // 3.3. Lin-Kernighan Improvement (based on Nearest Neighbour)
         Tour* lkTour = TourDeepCopy(nearestNeighbourTour);
@@ -184,7 +185,7 @@ static void runTSPAlgorithms(NamedGraph* namedGraph, const char* graphName, doub
 
     // 8.5. Tabu Search
     executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
-        .tspFun = TabuSearch_Adapter, .name = "Tabu Search", .maxVertices = 60, .extra = NULL });
+        .tspFun = TabuSearch_Adapter, .name = "Tabu Search", .maxVertices = 100, .extra = NULL });
 
     // 8.7. GRASP (randomized-greedy construction + 2-Opt, multi-start)
     executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
@@ -200,7 +201,7 @@ static void runTSPAlgorithms(NamedGraph* namedGraph, const char* graphName, doub
 
     // 9. Genetic Algorithm
     executeDisplay(namedGraph, numVertices, (TSPAlgorithm){
-        .tspFun = GeneticAlgorithm_Adapter, .name = "Genetic Algorithm Optimization", .maxVertices = 55, .extra = NULL });
+        .tspFun = GeneticAlgorithm_Adapter, .name = "Genetic Algorithm Optimization", .maxVertices = 100, .extra = NULL });
 
     printf("TESTING COMPLETE: %s\n", graphName);
 }

@@ -51,14 +51,14 @@ const Algorithm ALGORITHMS[] = {
     {"christofides", "Christofides",               0, 0,   0, 0, Christofides_FindTour, NULL},
     {"2opt",         "2-Opt",                      0, 0,   0, 0, twoOpt, NULL},
     {"oropt",        "Or-Opt",                     0, 0,   0, 0, orOpt, NULL},
-    {"3opt",         "3-Opt",                      0, 0,  60, 0, threeOpt, NULL},
+    {"3opt",         "3-Opt",                      0, 0, 100, 0, threeOpt, NULL},
     {"lk",           "Lin-Kernighan",              0, 0,   0, 0, linKernighan, NULL},
     {"sa",           "Simulated Annealing",        0, 1,   0, 0, simulatedAnnealing, NULL},
     {"aco",          "Ant Colony",                 0, 1,  60, 0, AntColony_FindTour, NULL},
-    {"tabu",         "Tabu Search",                0, 0,  60, 0, TabuSearch_FindTour, NULL},
+    {"tabu",         "Tabu Search",                0, 0, 100, 0, TabuSearch_FindTour, NULL},
     {"grasp",        "GRASP",                      0, 1,   0, 0, GRASP_FindTour, NULL},
     {"ispo",         "ISPO",                       0, 1, 100, 0, ISPO_FindTour, NULL},
-    {"ga",           "Genetic Algorithm",          0, 1,  55, 0, GeneticAlgorithm_FindTour, NULL},
+    {"ga",           "Genetic Algorithm",          0, 1, 100, 0, GeneticAlgorithm_FindTour, NULL},
     {"ils",          "Iterated Local Search",      0, 1,   0, 1, iteratedLocalSearch, iteratedLocalSearchFor},
 };
 const unsigned int NUM_ALGORITHMS = sizeof(ALGORITHMS) / sizeof(ALGORITHMS[0]);

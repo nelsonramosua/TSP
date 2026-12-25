@@ -59,7 +59,7 @@ TSP/
 ├── implementations/
 │   ├── exact/                  # Exact algorithms (ExhaustiveSearch, HeldKarp)
 │   ├── heuristics/             # Constructive heuristics (Greedy, NearestNeighbour, NearestInsertion, FarthestInsertion, ClarkeWright, Christofides)
-│   ├── metaheuristics/         # Meta-heuristics (2-Opt, Or-Opt, 3-Opt, Lin-Kernighan, SA, ACO, GA)
+│   ├── metaheuristics/         # Meta-heuristics (2-Opt, Or-Opt, 3-Opt, Lin-Kernighan, SA, ACO, GA, ILS...) and the local search they share
 │   ├── graph/                  # Graph ADT, NamedGraph, HashMap, SortedList, PriorityQueue, NeighbourList
 │   ├── lowerBounds/            # Lower bound utilities (MST, HeldKarp)
 │   └── mst/                    # Prim MST (shared utility)
@@ -274,8 +274,8 @@ static Tour* LinKernighan_Adapter(const Graph* g, void* unused) {
 Then add one line to `AlgorithmRegistry.c`, which exposes it to the `TSP` command line tool, the automated tests and the web demo:
 
 ```c
-// id    name             exact rand  max  function
-{"lk",   "Lin-Kernighan",    0, 0,    0, LinKernighan_FindTour},
+// id    name             exact rand  max digraph function
+{"lk",   "Lin-Kernighan",    0, 0,    0, 0, LinKernighan_FindTour, NULL},
 ```
 
 ### 5. Update `README.md`

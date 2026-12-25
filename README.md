@@ -21,7 +21,8 @@ This project was done for academic, experimentation and fun purposes, and thus s
 - **22 Algorithms** - From brute-force and Branch & Bound to Lin-Kernighan, Iterated Local Search, Tabu Search, GRASP, ISPO and the genetic algorithm.
 - **[Interactive web demo](https://nelsonramosua.github.io/TSP/demo/)** - Place cities and watch the C code solve them in the browser (WebAssembly).
 - **Command Line Tool** - Runs any algorithm on any TSPLIB file, with seeds, repeated runs, statistics and CSV output.
-- **Capacitated Vehicle Routing (CVRP)** - Several vehicles, limited capacity.
+- **Asymmetric TSP (ATSP)** - When there and back do not cost the same.
+- **Vehicle Routing (CVRP, VRPTW)** - Several vehicles with limited capacity, and optionally time windows.
 - **Automated Tests** - Cross-checks between exact methods, bounds and heuristics.
 - **Built-in Benchmarks** - TSPLIB instances.
 - **Real-world Graphs** - Portuguese and European cities.
@@ -69,7 +70,7 @@ TSP/
 │   │   ├── PriorityQueue.c     # Indexed min-heap ADT.
 │   │   ├── NeighbourList.c     # k-nearest-neighbour candidate lists.
 │   │   ├── DistanceMatrix.c    # Dense N*N edge-weight cache for O(1) lookups.
-│   │   ├── TSPLIB.c            # Reads TSPLIB files (.tsp / .vrp).
+│   │   ├── TSPLIB.c            # Reads TSPLIB (.tsp / .atsp / .vrp) and Solomon (.txt) files.
 │   │   └── SortedList.c
 │   ├── heuristics/             # Heuristic algorithms
 │   │   ├── Greedy.c
@@ -86,15 +87,17 @@ TSP/
 │   │   ├── TwoOpt.c
 │   │   ├── OrOpt.c
 │   │   ├── ThreeOpt.c
+│   │   ├── LocalSearch.c       # Lin-Kernighan + Or-Opt engine shared by LK, ILS, GRASP, ISPO and GA.
 │   │   ├── LinKernighan.c
 │   │   ├── SimulatedAnnealing.c
 │   │   ├── GeneticAlgorithm.c
 │   │   ├── AntColony.c
 │   │   ├── TabuSearch.c
 │   │   ├── GRASP.c
-│   │   ├── IteratedLocalSearch.c   # 2-Opt + Or-Opt descent, kicked by segment exchanges.
-│   │   └── ISPO.c              # Discrete PSO (mobile operators) + memetic 2-Opt local search.
-│   ├── vrp/                    # Capacitated Vehicle Routing (CVRP.c)
+│   │   ├── IteratedLocalSearch.c   # Lin-Kernighan + Or-Opt descent, kicked by segment exchanges.
+│   │   └── ISPO.c              # Discrete PSO (mobile operators) + memetic local search.
+│   ├── vrp/                    # Vehicle Routing, with optional time windows (CVRP.c)
+│   ├── atsp/                   # Asymmetric TSP (ATSP.c)
 │   └── mst/                    # Minimum Spanning Tree utilities (used by Christofides.c & LowerBound_MST.c).
 │       └── Prim_MST.c
 ├── graphs/                     # Predefined and generated graphs (.dot)
@@ -114,7 +117,7 @@ TSP/
 
 **Note**: ISPO (from this paper: https://www.researchgate.net/publication/271285365_ISPO_A_New_Way_to_Solve_Traveling_Salesman_Problem) is now implemented in `implementations/metaheuristics/ISPO.c`.
 Despite the name, it is a *discrete* PSO: the velocity is a "mobile sequence" of "mobile operators" (each moves a city some steps along the tour), and it is hybridised with a local search. 
-Here, that local search is a memetic 2-Opt descent applied to every particle, which is what makes it competitive (near-optimal on the tested instances).
+Here, that local search is a Lin-Kernighan + Or-Opt descent applied to every particle, which is what makes it competitive (near-optimal on the tested instances).
 
 ### Module Dependencies
 
@@ -181,7 +184,7 @@ The macro configurations for the metaheuristic algorithms can be tuned in header
 | **Exhaustive Search**     | Exact           | $O(N!)$                                | Finds the optimal solution; infeasible for $N \ge 12$.              |
 | **Exhaustive Search with Pruning** | Exact           | $O(N!)$                                | Optimized exhaustive search that prunes branches based on cost bounds. Still infeasible for $N \ge 12$.|
 | **Branch & Bound**        | Exact           | $O(N!)$ worst case                     | Exact DFS with an admissible lower bound (min-edge sum) + Nearest-Neighbour incumbent + nearest-first ordering; prunes hard, but still exponential (gated to small $N$). |
-| **Branch & Bound (1-tree)** | Exact         | exponential worst case, $O(N^2)$ per bound | Bounds each node with a minimum 1-tree tightened by subgradient ascent (Held & Karp). Proves the optimum of random instances with 70 cities in a fraction of a second; hard ones can still take very long (e.g. TSPLIB pr76, over a minute). |
+| **Branch & Bound (1-tree)** | Exact         | exponential worst case, $O(N^2)$ per bound | Bounds each node with a minimum 1-tree tightened by subgradient ascent (Held & Karp). Proves the optimum of random instances with 70 cities in a fraction of a second; hard ones can still take very long (e.g. TSPLIB pr76, over a minute). Edges that no better tour can use, or do without, are fixed by their reduced cost. |
 | **Held-Karp Algorithm**            | Exact           | $O(N^2 \times 2^N)$                    | Dynamic programming approach; finds the optimal solution for small graphs. Too slow for $N \ge 20$.|
 | **Nearest Neighbour**      | Heuristic       | $O(N^2)$                               | Fast, but solution quality may vary; starting point affects the tour. |
 | **Greedy Heuristic**      | Heuristic       | $O(N^2 \times \log N)$                        | Cheapest-insertion construction; each step inserts the vertex with the cheapest insertion cost (kept in a min-heap -- see `PriorityQueue.h`). |
@@ -192,16 +195,16 @@ The macro configurations for the metaheuristic algorithms can be tuned in header
 | **2-Opt Improvement**     | Meta-heuristic  | $O(N \times k)$ per pass | Local search to improve an existing tour; often used after other algorithms. Uses $k$-nearest candidate lists (for $N \le k+1$ this is a full 2-Opt), so it scales to large instances. |
 | **Or-Opt Improvement**    | Meta-heuristic  | $O(N \times k)$ per pass | Local search that relocates chains of 1–3 cities (optionally reversed); complements 2-Opt. Candidate-list restricted, like 2-Opt. |
 | **3-Opt Improvement**     | Meta-heuristic  | $O(N^3)$      | Local search removing 3 edges and trying all 7 reconnections; stronger neighbourhood than 2-Opt. |
-| **Lin-Kernighan**         | Meta-heuristic  | $O(N^2)$ per pass | Variable-depth local search (chained edge exchanges) with nearest-neighbour candidate lists; the strongest local search here. |
+| **Lin-Kernighan**         | Meta-heuristic  | $O(N)$ per move at worst | Variable-depth local search: chains of edge exchanges with several alternatives at each level, plus Or-Opt moves. Uses candidate lists and a work queue, so only cities near a change are looked at again. The strongest local search here, and the engine of the methods below. |
 | **Simulated Annealing**   | Meta-heuristic  | $O(N^2 \times \text{Iterations}) = O(N^3 \times \text{SA-MULTIPLIER})$      | Probabilistic improvement using 2-opt swaps. |
 | **Ant Colony Optimization** | Meta-heuristic | $O(N^2 \times \text{Iterations} \times \text{Ants}) = O(N^3 \times \text{Iterations})$ | Probabilistic search guided by pheromone trails; computationally heavier but can yield high-quality solutions. |
 | **Genetic Algorithm (GA)** | Meta-heuristic | $O(N^2 \times \text{Generations} \times \text{Population})$ | Population-based search simulating evolution (selection, crossover, mutation). Depending on the # Generations, it can be very slow. For the current parameters, that's for around $N \ge 55$.|
 | **Tabu Search** | Meta-heuristic | $O(N^2 \times \text{Iterations}) = O(N^3 \times \text{TABU-MULTIPLIER})$ | Best-improvement 2-Opt search with a tabu list (recently-added edges are protected) plus an aspiration criterion; accepts worsening moves to escape local optima. |
-| **GRASP** | Meta-heuristic | $O(\text{Iterations} \times (N^2 + \text{2-Opt}))$ | Multi-start: each restart builds a randomized-greedy tour (restricted-candidate-list nearest neighbour) then improves it with 2-Opt; keeps the best. Reaches the optimum on several instances (e.g. Swiss42, Bays29). |
-| **Iterated Local Search** | Meta-heuristic | $O(N)$ per kick, $N \times \text{ILS-MULTIPLIER}$ kicks | Keeps one tour and repeats: local segment-exchange kick, 2-Opt + Or-Opt descent around the kick only, roll back if worse. The best heuristic here (averages 0.4% over the optimum on A280, 0.3% on pcb442). |
-| **ISPO** | Meta-heuristic | $O(\text{Particles} \times \text{Iterations} \times N^2)$ | Discrete PSO whose velocity is a "mobile sequence" of move-a-city-*k*-steps operators (Wang, Mu & Zhu 2013), hybridised with a memetic 2-Opt descent on every particle. Near-optimal on the tested instances (e.g. optimal on Bays29/Oliver30/Swiss42, ~0.5% on kroA100). |
+| **GRASP** | Meta-heuristic | $O(\text{Iterations} \times (N^2 + \text{descent}))$ | Multi-start: each restart builds a randomized-greedy tour (restricted-candidate-list nearest neighbour) then improves it with Lin-Kernighan; keeps the best. Reaches the optimum on several instances (e.g. Swiss42, Bays29). |
+| **Iterated Local Search** | Meta-heuristic | $O(N)$ per kick, $N \times \text{ILS-MULTIPLIER}$ kicks | Keeps one tour and repeats: local segment-exchange kick, Lin-Kernighan + Or-Opt descent around the kick only, roll back if worse. The best heuristic here (finds the optimum of A280; averages 0.3% over it on pcb442). |
+| **ISPO** | Meta-heuristic | $O(\text{Particles} \times \text{Iterations} \times N^2)$ | Discrete PSO whose velocity is a "mobile sequence" of move-a-city-*k*-steps operators (Wang, Mu & Zhu 2013), hybridised with a memetic local search descent on every particle. Near-optimal on the tested instances (e.g. optimal on Bays29/Oliver30/Swiss42, ~0.5% on kroA100). |
 | **Lower Bound MST**     | Utility         | $O(N^2)$                          | Provides a minimum cost estimate using a **Minimum Spanning Tree**. |
-| **Lower Bound Held-Karp Lagrangian Relaxation**     | Utility         | $O(N^2)$                          | Provides a minimum cost estimate using a **Held-Karp Lagrangian Relaxation**. |
+| **Lower Bound Held-Karp Lagrangian Relaxation**     | Utility         | $O(N^2)$ per iteration                          | Provides a minimum cost estimate using a **Held-Karp Lagrangian Relaxation**. |
 
 **Notes**: 
 Time complexity does not tell the whole story... even more so for small $N$ (numVertices). 
@@ -284,10 +287,16 @@ Furthermore, you can pass, through terminal, the **number of tests you want to r
 ./TSP -f instances/berlin52.tsp -a lk,grasp,ils -r 20 -o 7542 # 20 runs of the stochastic ones, gap to the optimum 7542
 ./TSP -n 200 -s 7 -a all                                      # random instance, seed 7, everything that scales to it
 ./TSP -f instances/att48.tsp -a bnb-1tree -t att48.tour       # write the tour in TSPLIB format
+./TSP -f instances/berlin52.tsp -a sa,grasp,ils --time 2      # same time for all: 2 s per run
+./TSP -f instances/pr76.tsp -a ga,ils -r 20 -j 4              # 4 runs at a time
+./TSP -f instances/ry48p.atsp -o 14422                        # asymmetric TSP
 ./TSP -f instances/A-n32-k5.vrp -o 784                        # vehicle routing
+./TSP -f instances/C101.txt -o 828.94                         # vehicle routing with time windows
 ```
 
-It supports the edge weight types `EUC_2D`, `CEIL_2D`, `MAN_2D`, `MAX_2D`, `GEO`, `ATT` and `EXPLICIT` (full and triangular matrices). Asymmetric instances are rejected.
+`--jobs` does not change the results or their order, only how long you wait; but if there are fewer free cores than jobs, each run's measured time goes up. With `--time`, results depend on the machine's speed, not just on the seed.
+
+It supports the edge weight types `EUC_2D`, `CEIL_2D`, `MAN_2D`, `MAX_2D`, `GEO`, `ATT` and `EXPLICIT` (full and triangular matrices), plus Solomon's format for time windows.
 Every tour is checked, and its cost recomputed, before being reported.
 
 With `--csv` it prints one line per run, which `tools/plot_results.py` turns into a quality vs. time plot:
@@ -312,6 +321,8 @@ The [demo](https://nelsonramosua.github.io/TSP/demo/) runs this same C code, com
 pip install ziglang     # a C compiler that targets WebAssembly
 make demo               # http://localhost:8000/demo/
 ```
+
+It can also race two algorithms side by side, and solve deliveries by several vans (CVRP), with one colour per route.
 
 ---
 
@@ -362,45 +373,51 @@ Install the CLI from the [CodeQL bundle releases](https://github.com/github/code
 | GRASP | 9057.46 | 0% |
 | ISPO | 9057.46 | 0% |
 
-**Graph: TSPLIB kroA100** (Actual optimal: 21 282) -- a mid-size instance filling the gap between Eil51 and A280.
+**Graph: TSPLIB kroA100** (Actual optimal: 21 282) -- a mid-size instance filling the gap between Eil51 and A280. Stochastic methods: mean of 5 runs.
 
 | Algorithm | Cost | Error % |
 |-----------|------|---------|
+| Branch & Bound (1-tree) | 21 282 (above its default limit of 70 cities; takes a few seconds) | 0% |
 | Nearest-Neighbour | 27 807 | 30.7% |
+| Greedy | 24 243 | 13.9% |
+| Nearest-Insertion | 25 742 | 21.0% |
+| Farthest-Insertion | 23 373 | 9.8% |
+| Clarke-Wright Savings | 23 048 | 8.3% |
+| Christofides | 24 023 | 12.9% |
 | 2-opt on NN | 22 148 | 4.1% |
 | Or-opt on NN | 23 131 | 8.7% |
-| Lin-Kernighan on NN | 22 260 | 4.6% |
-| Greedy | 21 668 | 1.8% |
-| Christofides | 24 023 | 12.9% |
-| Simulated Annealing | ~21 900 | ~2.9% |
-| GRASP | 21 379 | 0.5% |
-| ISPO | 21 399 | 0.6% |
-| 3-opt / Ant Colony / Tabu / Genetic | disabled ($N > 60$) | n/a |
+| 3-opt on NN | 21 856 | 2.7% |
+| Lin-Kernighan on NN | 21 825 | 2.6% |
+| Simulated Annealing | 21 702 | 2.0% |
+| Tabu Search | 21 919 | 3.0% |
+| GRASP | 21 282 | 0% |
+| ISPO | 21 282 | 0% |
+| Genetic Algorithm | 21 282 | 0% |
+| Iterated Local Search | 21 282 | 0% |
+| Ant Colony | disabled ($N > 60$) | n/a |
 
-GRASP and ISPO both get within **~0.5%** of the optimum here. 
-The $O(N^3)$-per-pass 3-Opt and the population/colony methods are gated off (they take 10--16 s each at $N=100$ for worse results than GRASP gives in a fraction of a second).
+Everything built on the shared local search reaches the optimum here. Ant Colony is gated off: it takes some 15 s, and ends up 7.6% above.
 
-**Graph: TSPLIB A280** (Actual optimal: 2579) -- the largest instance, showing which methods scale.
+**Graph: TSPLIB A280** (Actual optimal: 2579) -- the largest instance, showing which methods scale. Stochastic methods: mean of 5 runs.
 
 | Algorithm | Cost | Error % |
 |-----------|------|---------|
 | Nearest-Neighbour | 3157 | 22.4% |
-| 2-opt on NN | 2761 | 7.1% |
-| Or-opt on NN | 2853 | 10.6% |
-| Lin-Kernighan on NN | 2720 | 5.5% |
 | Greedy | 2982 | 15.6% |
 | Nearest-Insertion | 3095 | 20.0% |
 | Farthest-Insertion | 3003 | 16.4% |
 | Clarke-Wright Savings | 2827 | 9.6% |
 | Christofides | 2891 | 12.1% |
-| Simulated Annealing | 2839 | 10.1% |
-| GRASP | 2708 | 5.0% |
-| Iterated Local Search | 2588 (mean of 5 runs; best 2579) | 0.4% |
-| 3-opt / Ant Colony / Tabu / Genetic | disabled ($N > 60$) | n/a |
-| ISPO | disabled ($N > 100$) | n/a |
+| 2-opt on NN | 2761 | 7.1% |
+| Or-opt on NN | 2853 | 10.6% |
+| Lin-Kernighan on NN | 2670 | 3.5% |
+| Simulated Annealing | 2787 | 8.1% |
+| GRASP | 2613 | 1.3% |
+| Iterated Local Search | 2579 | 0% |
+| ISPO | disabled ($N > 100$); reaches 2579, but in about 10 s | 0% |
+| 3-opt / Ant Colony / Tabu / Genetic | disabled ($N > 100$; Ant Colony $N > 60$) | n/a |
 
-The candidate-list local searches (2-Opt, Or-Opt, Lin-Kernighan), Simulated Annealing and GRASP all finish A280 in a few seconds or less (GRASP runs 50 restarts sharing one candidate list and distance matrix).
-The $O(N^3)$-per-pass 3-Opt and the population/colony methods (Ant Colony, Tabu, Genetic) are gated off for $N > 60$ in the driver (Genetic at $N > 55$).
+Other than ISPO, all of these take around a second or less.
 
 ---
 
@@ -434,9 +451,8 @@ dot -Tpng graphs/testGraph.dot -o graphs/testGraph.png
 * Some of these will fail for very sparse graphs... Test it and try. That's connected to how TSP is defined.
 * For small graphs ($N \le 12$), Exhaustive Search guarantees optimal results. However, it is disabled. Uncomment to enable.
 * For medium-sized graphs ($N \le 100$), heuristics like Christofides, Greedy, and Nearest Neighbor are recommended and will provide good approximations.
-* For large graphs ($N > 100$), the methods that scale are the candidate-list local searches (2-Opt, Or-Opt, Lin-Kernighan), Simulated Annealing and GRASP; these run on A280 ($N=280$) in a few seconds or less. 
-The $O(N^3)$-per-pass 3-Opt and the population/colony methods (Ant Colony, Tabu, Genetic) are gated off for larger $N$ in the driver ($N > 60$; Genetic $N > 55$) -- on kroA100 they take 10--16 s each for worse results than GRASP gives in a fraction of a second. 
-ISPO (memetic PSO) is near-optimal up to kroA100 but its per-particle local search makes it costly at $N=280$, so it is gated at $N > 100$.
+* For large graphs ($N > 100$), use Iterated Local Search. For a quick answer, Lin-Kernighan or GRASP; all run on A280 ($N=280$) in about a second or less.
+3-Opt, Tabu, Genetic and ISPO are gated off above 100 cities in the driver, and Ant Colony above 60: they are much slower, and no better.
 * Use the local-search improvements (2-Opt, Or-Opt, 3-Opt, Lin-Kernighan) as a post-processing step to refine heuristic solutions. 
 At the moment, they are each applied to the Nearest Neighbour tour (Lin-Kernighan is the strongest, and scales best thanks to its candidate lists). 
 They could just as well be chained (e.g. 2-Opt then Or-Opt) or run on any other construction heuristic... Try variations. :)
@@ -455,6 +471,16 @@ It can still be comparatively slow because of the population-wide crossover/fitn
 * **Ruin & recreate**: repeatedly takes out a few neighbouring customers and reinserts each where it is cheapest, accepting results as Simulated Annealing does. It finds the optimum of E-n22-k4 (375) and A-n32-k5 (784) in under half a second.
 
 The number of vehicles is not limited; the solution uses as many routes as minimise the distance.
+
+**Time windows (VRPTW)** are optional: each customer has an earliest and a latest time for service to start, and a service duration; vehicles that arrive early wait. Both methods respect them. Ruin & recreate finds the best known solution of Solomon's C101 (100 customers, 828.94) in a few seconds.
+Many papers minimise the number of vehicles first and the distance second; here only distance counts, so compare with that in mind.
+
+## Asymmetric TSP (ATSP)
+
+In a city with one-way streets, going from A to B may not cost the same as from B to A. 
+Most moves used here (2-Opt, Lin-Kernighan...) reverse part of the tour, which then changes the cost of every edge in it. `implementations/atsp/ATSP.c` is an Iterated Local Search that only exchanges stretches of the tour, never reversing them.
+
+It finds the optimum of br17 (39) and gets within about 0.2% on the TSPLIB instances tried, up to 170 cities. For these instances `TSP` also offers Nearest Neighbour and Held-Karp's exact dynamic programming (up to 20 cities), which work on directed graphs too.
 
 ---
 

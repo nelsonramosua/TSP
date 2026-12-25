@@ -13,50 +13,116 @@ const DISTRICT_CAPITALS = [
 ];
 
 const $ = (id) => document.getElementById(id);
-const canvas = $("map");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
-let cities = [];
-let results = [];        // { algorithm, frames, ms }, for the current cities
-let shown = null;        // the result on the map
+// The vehicle routing methods. (The TSP ones come from the solver.)
+const ROUTING = [
+  { index: 0, id: "savings", name: "Clarke-Wright Savings" },
+  { index: 1, id: "ruin-recreate", name: "Ruin & Recreate" },
+];
+
+let cities = [];         // [x, y]
+let demands = [];        // one per city; the first city is the depot in vehicle routing, and its demand is ignored
+let results = [];        // { algorithm, frames, ms }, for the current cities and problem
+let shown = [];          // the results on the maps: none, one, or two in a race
 let playing = 0;         // requestAnimationFrame handle
-let algorithms = [];
+let tspAlgorithms = [];
 let maxCities = 200;
 let worker = null;
-let running = null;      // the algorithm being run
+let race = null;         // while solving: { waiting: algorithms still to run, problem, done: results }
+
+const isRouting = () => document.querySelector("[name=problem]:checked").value === "cvrp";
+const algorithms = () => (isRouting() ? ROUTING : tspAlgorithms);
+const byIndex = (index) => algorithms().find((a) => a.index === Number(index));
 
 // ---------------------------------------------------------------- drawing
 
-function draw() {
+const maps = [
+  { canvas: $("map"), caption: $("caption") },
+  { canvas: $("map2"), caption: $("caption2") },
+];
+
+// Steps of the timeline are those of the longer run; the other one advances in proportion.
+const timelineSteps = () => Math.max(0, ...shown.map((r) => r.frames.length));
+function frameOf(result) {
+  const last = timelineSteps() - 1;
+  return last > 0 ? Math.round(($("frame").valueAsNumber / last) * (result.frames.length - 1)) : 0;
+}
+
+// a route's customers, without the depot
+function routesIn(path) {
+  const routes = [];
+  let route = [];
+  for (const c of path.slice(1)) {
+    if (c === 0) { routes.push(route); route = []; } else route.push(c);
+  }
+  return routes;
+}
+
+function drawLine(ctx, points, close = false) {
+  ctx.beginPath();
+  for (const c of points) ctx.lineTo(...cities[c]);
+  if (close) ctx.closePath();
+  ctx.stroke();
+}
+
+// Colours follow the angle at which a route leaves the depot, so that they stay put as routes change, and neighbours differ:
+// around the depot, successive routes are most of a half turn of hue apart.
+function drawRoutes(ctx, path, lightness, scale) {
+  const angle = (route) => {
+    const [x, y] = [0, 1].map((axis) => route.reduce((sum, c) => sum + cities[c][axis], 0) / route.length - cities[0][axis]);
+    return Math.atan2(y, x);
+  };
+  const routes = routesIn(path).sort((a, b) => angle(a) - angle(b));
+  routes.forEach((route, i) => {
+    ctx.strokeStyle = `oklch(${lightness} 0.15 ${(20 + i * 137.5) % 360})`;
+    ctx.lineWidth = 3 / scale;
+    drawLine(ctx, route);
+    ctx.lineWidth = 1 / scale; // the way from and to the depot
+    drawLine(ctx, [0, route[0]]);
+    drawLine(ctx, [route.at(-1), 0]);
+  });
+}
+
+function drawMap(canvas, result) {
   const ratio = devicePixelRatio || 1;
   const box = canvas.getBoundingClientRect();
+  if (!box.width) return; // hidden
   canvas.width = Math.round(box.width * ratio);
   canvas.height = Math.round(box.height * ratio);
-  const { scale, left, top } = view();
+  const { scale, left, top } = view(canvas);
   const ctx = canvas.getContext("2d");
   const style = getComputedStyle(document.documentElement);
   ctx.setTransform(scale * ratio, 0, 0, scale * ratio, left * ratio, top * ratio);
+  ctx.lineJoin = ctx.lineCap = "round";
 
-  const frame = shown?.frames[$("frame").valueAsNumber];
-  if (frame) {
-    ctx.beginPath();
-    for (const c of frame.path) ctx.lineTo(...cities[c]);
-    if (frame.path.length === cities.length) ctx.closePath();
-    ctx.strokeStyle = style.getPropertyValue("--tour");
-    ctx.lineWidth = 2.5 / scale;
-    ctx.lineJoin = "round";
-    ctx.stroke();
+  if (result) {
+    const { path } = result.frames[frameOf(result)];
+    if (isRouting()) drawRoutes(ctx, path, style.getPropertyValue("--route-lightness"), scale);
+    else {
+      ctx.strokeStyle = style.getPropertyValue("--tour");
+      ctx.lineWidth = 2.5 / scale;
+      drawLine(ctx, path, path.length === cities.length);
+    }
   }
-  ctx.fillStyle = style.getPropertyValue("--city");
-  for (const [x, y] of cities) {
+
+  ctx.fillStyle = style.getPropertyValue(isRouting() ? "--ink" : "--city");
+  ctx.font = `${11 / scale}px system-ui, sans-serif`;
+  cities.forEach(([x, y], i) => {
     ctx.beginPath();
-    ctx.arc(x, y, 4.5 / scale, 0, 2 * Math.PI);
+    if (isRouting() && i === 0) ctx.rect(x - 7 / scale, y - 7 / scale, 14 / scale, 14 / scale);
+    else ctx.arc(x, y, (isRouting() ? 3 : 4.5) / scale, 0, 2 * Math.PI);
     ctx.fill();
-  }
+    if (isRouting() && i > 0 && cities.length <= 80) ctx.fillText(demands[i], x + 6 / scale, y - 5 / scale);
+  });
+}
+
+function draw() {
+  maps.forEach(({ canvas }, i) => drawMap(canvas, shown[i]));
 }
 
 // the square map is centred in the canvas, whatever its shape (in CSS pixels)
-function view() {
+function view(canvas) {
   const { width, height } = canvas.getBoundingClientRect();
   const scale = Math.min(width, height) / SIZE;
   return { scale, left: (width - scale * SIZE) / 2, top: (height - scale * SIZE) / 2 };
@@ -64,9 +130,14 @@ function view() {
 
 function showFrame(index) {
   $("frame").value = index;
-  const frame = shown.frames[index];
-  const partial = frame.path.length < cities.length ? `, ${frame.path.length} of ${cities.length} cities` : "";
-  $("readout").textContent = `${shown.algorithm.name}: length ${frame.cost.toFixed(1)}, step ${index + 1} of ${shown.frames.length}${partial}`;
+  maps.forEach(({ caption }, i) => {
+    const result = shown[i];
+    if (!result) return;
+    const at = frameOf(result), { path, cost } = result.frames[at];
+    const partial = !isRouting() && path.length < cities.length ? `, ${path.length} of ${cities.length} cities` : "";
+    const vans = isRouting() ? `, ${routesIn(path).length} routes` : "";
+    caption.textContent = `${result.algorithm.name}: length ${cost.toFixed(1)}${vans}, step ${at + 1} of ${result.frames.length}${partial}`;
+  });
   draw();
 }
 
@@ -80,7 +151,7 @@ function stop() {
 
 function play() {
   stop();
-  const last = shown.frames.length - 1;
+  const last = timelineSteps() - 1;
   const first = $("frame").valueAsNumber >= last ? 0 : $("frame").valueAsNumber;
   if (last === 0) return showFrame(0);
   const pace = Math.min(STEP_MS, PLAY_MS / last);
@@ -96,13 +167,14 @@ function play() {
   playing = requestAnimationFrame(tick);
 }
 
-function show(result) {
+function show(next) {
   stop();
-  shown = result;
-  const steps = result.frames.length;
-  $("frame").max = steps - 1;
+  shown = next;
+  $("rival").hidden = $("race-note").hidden = shown.length < 2;
+  const steps = timelineSteps();
+  $("frame").max = Math.max(0, steps - 1);
   $("frame").disabled = $("play").disabled = steps < 2;
-  if (reducedMotion.matches || steps < 2) showFrame(steps - 1);
+  if (reducedMotion.matches || steps < 2) showFrame(Math.max(0, steps - 1));
   else { $("frame").value = 0; play(); }
   renderResults();
 }
@@ -116,11 +188,11 @@ function renderResults() {
   const best = Math.min(...results.map(finalCost));
   $("results").replaceChildren(...[...results].sort((a, b) => finalCost(a) - finalCost(b)).map((result) => {
     const row = document.createElement("tr");
-    if (result === shown) row.setAttribute("aria-current", "true");
+    if (shown.includes(result)) row.setAttribute("aria-current", "true");
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = result.algorithm.name;
-    button.onclick = () => show(result);
+    button.onclick = () => show([result]);
     const gap = 100 * (finalCost(result) / best - 1);
     const texts = [finalCost(result).toFixed(1), gap < 0.005 ? "best" : `+${gap.toFixed(2)}%`,
                    result.ms < 1000 ? `${result.ms.toFixed(1)} ms` : `${(result.ms / 1000).toFixed(1)} s`];
@@ -132,34 +204,58 @@ function renderResults() {
 
 // ---------------------------------------------------------------- cities and controls
 
-function setCities(next) {
-  if (running) cancel();
-  stop();
-  cities = next;
+const randomDemand = () => 1 + Math.floor(Math.random() * 9);
+
+// forgets the results: the cities or the problem changed
+function reset() {
+  if (race) cancel();
   results = [];
-  shown = null;
-  $("frame").max = $("frame").value = 0;
-  $("frame").disabled = $("play").disabled = true;
-  $("readout").textContent = "No tour yet";
-  renderResults();
+  $("caption").textContent = "No tour yet";
+  show([]);
   refreshControls();
-  draw();
 }
+
+function setCities(next, nextDemands = next.map(randomDemand)) {
+  cities = next;
+  demands = nextDemands;
+  shown = []; // they refer to the old cities
+  reset();
+}
+
+function fillAlgorithms() {
+  const options = () => (isRouting()
+    ? ROUTING.map((a) => new Option(a.name, a.index))
+    : [["Exact", (a) => a.exact], ["Heuristic", (a) => !a.exact]].map(([label, belongs]) => {
+      const group = document.createElement("optgroup");
+      group.label = label;
+      group.append(...tspAlgorithms.filter(belongs).map((a) => new Option(a.name, a.index)));
+      return group;
+    }));
+  $("algorithm").replaceChildren(...options());
+  $("opponent").replaceChildren(new Option("Nobody", ""), ...options());
+  $("algorithm").value = algorithms().find((a) => a.id === (isRouting() ? "ruin-recreate" : "2opt")).index;
+}
+
+const capacityIsValid = () => !isRouting() || $("capacity").checkValidity();
 
 function refreshControls() {
   $("city-count").textContent = `(${cities.length} of at most ${maxCities})`;
-  const select = $("algorithm");
-  for (const option of select.options) {
-    const { name, limit } = algorithms[option.value];
+  $("cvrp-options").hidden = !isRouting();
+  const selects = [$("algorithm"), $("opponent")];
+  for (const option of selects.flatMap((select) => [...select.options])) {
+    if (option.value === "") continue;
+    const { name, limit = maxCities } = byIndex(option.value);
     option.disabled = cities.length > limit;
     option.textContent = option.disabled ? `${name} (up to ${limit} cities)` : name;
   }
-  const tooLarge = select.selectedOptions[0]?.disabled ?? true;
-  $("run").disabled = running !== null || cities.length < 3 || tooLarge;
-  $("cancel").hidden = running === null;
-  select.disabled = running !== null || algorithms.length === 0;
-  if (algorithms.length && !running) {
-    setStatus(cities.length < 3 ? "Add at least 3 cities." : tooLarge ? "Too many cities for this algorithm." : "");
+  const tooLarge = selects.some((select) => select.selectedOptions[0]?.disabled ?? true);
+  $("run").disabled = race !== null || cities.length < 3 || tooLarge || !capacityIsValid();
+  $("cancel").hidden = race === null;
+  for (const select of selects) select.disabled = race !== null || tspAlgorithms.length === 0;
+  if (tspAlgorithms.length && !race) {
+    setStatus(cities.length < 3 ? "Add at least 3 cities."
+      : tooLarge ? "Too many cities for this algorithm."
+      : !capacityIsValid() ? "The capacity must be a whole number from 9 to 999." : "");
   }
 }
 
@@ -183,16 +279,19 @@ function districtCapitals() {
   return points.map(([x, y]) => [SIZE / 2 + (x - (minX + maxX) / 2) * scale, MARGIN + (y - minY) * scale]);
 }
 
-canvas.addEventListener("click", (event) => {
-  const box = canvas.getBoundingClientRect();
-  const { scale, left, top } = view();
-  const x = (event.clientX - box.left - left) / scale, y = (event.clientY - box.top - top) / scale;
-  if (x < 0 || y < 0 || x > SIZE || y > SIZE) return;
-  const hit = cities.findIndex(([cx, cy]) => Math.hypot(cx - x, cy - y) * scale < 10);
-  if (hit >= 0) setCities(cities.filter((_, i) => i !== hit));
-  else if (cities.length < maxCities) setCities([...cities, [x, y]]);
-  else setStatus(`The demo takes at most ${maxCities} cities.`, true);
-});
+for (const { canvas } of maps) {
+  canvas.addEventListener("click", (event) => {
+    const box = canvas.getBoundingClientRect();
+    const { scale, left, top } = view(canvas);
+    const x = (event.clientX - box.left - left) / scale, y = (event.clientY - box.top - top) / scale;
+    if (x < 0 || y < 0 || x > SIZE || y > SIZE) return;
+    const hit = cities.findIndex(([cx, cy]) => Math.hypot(cx - x, cy - y) * scale < 10);
+    const others = (_, i) => i !== hit;
+    if (hit >= 0) setCities(cities.filter(others), demands.filter(others));
+    else if (cities.length < maxCities) setCities([...cities, [x, y]], [...demands, randomDemand()]);
+    else setStatus(`The demo takes at most ${maxCities} cities.`, true);
+  });
+}
 
 $("random").onclick = () => {
   const input = $("random-n");
@@ -202,10 +301,13 @@ $("random").onclick = () => {
 };
 $("portugal").onclick = () => setCities(districtCapitals());
 $("clear").onclick = () => setCities([]);
-$("algorithm").onchange = refreshControls;
+$("algorithm").onchange = $("opponent").onchange = refreshControls;
+$("capacity").oninput = reset;
+for (const radio of document.querySelectorAll("[name=problem]")) radio.onchange = () => { fillAlgorithms(); reset(); };
 $("play").onclick = () => (playing ? stop() : play());
 $("frame").oninput = () => { stop(); showFrame($("frame").valueAsNumber); };
-new ResizeObserver(draw).observe(canvas);
+const observer = new ResizeObserver(draw);
+for (const { canvas } of maps) observer.observe(canvas);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
 
 // ---------------------------------------------------------------- solver
@@ -215,28 +317,31 @@ function startWorker() {
   worker.onerror = () => finish("The solver could not be started.");
   worker.onmessage = ({ data }) => {
     if (data.type === "ready") {
-      if (algorithms.length) return; // restarted after a cancel
-      ({ algorithms, maxCities } = data);
-      const groups = [["Exact", (a) => a.exact], ["Heuristic", (a) => !a.exact]];
-      for (const [label, belongs] of groups) {
-        const group = document.createElement("optgroup");
-        group.label = label;
-        group.append(...algorithms.filter(belongs).map((a) => new Option(a.name, a.index)));
-        $("algorithm").append(group);
-      }
-      $("algorithm").value = algorithms.find((a) => a.id === "2opt").index;
+      if (tspAlgorithms.length) return; // restarted after a cancel
+      ({ algorithms: tspAlgorithms, maxCities } = data);
+      fillAlgorithms();
       refreshControls();
     } else if (data.type === "solved") {
-      const result = { algorithm: running, frames: data.frames, ms: data.ms };
-      results = [...results.filter((r) => r.algorithm !== running), result];
+      const algorithm = race.waiting.shift();
+      const result = { algorithm, frames: data.frames, ms: data.ms };
+      race.done.push(result);
+      results = [...results.filter((r) => r.algorithm !== algorithm), result];
+      if (race.waiting.length) return runNext();
+      const { done } = race;
       finish();
-      show(result);
+      show(done);
     } else finish(data.message);
   };
 }
 
+function runNext() {
+  const [algorithm] = race.waiting;
+  setStatus(`Running ${algorithm.name}…`);
+  worker.postMessage({ algorithm: algorithm.index, problem: race.problem });
+}
+
 function finish(error) {
-  running = null;
+  race = null;
   refreshControls();
   if (error) setStatus(error, true);
 }
@@ -248,10 +353,12 @@ function cancel() {
 }
 
 $("run").onclick = () => {
-  running = algorithms[$("algorithm").value];
+  const chosen = [$("algorithm").value, $("opponent").value].filter((index) => index !== "").map(byIndex);
+  const problem = { cities, seed: Math.floor(Math.random() * 2 ** 31) };
+  if (isRouting()) Object.assign(problem, { capacity: $("capacity").valueAsNumber, demands });
+  race = { waiting: [...new Set(chosen)], problem, done: [] };
   refreshControls();
-  setStatus(`Running ${running.name}…`);
-  worker.postMessage({ algorithm: running.index, cities, seed: Math.floor(Math.random() * 2 ** 31) });
+  runNext();
 };
 $("cancel").onclick = cancel;
 

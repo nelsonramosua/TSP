@@ -3,8 +3,8 @@
 
 let wasm; // the module's exports
 
-// tsp.wasm is a WASI module, but all it does with the outside world is print progress. 
-// Discard that, and refuse everything else.
+// tsp.wasm is a WASI module, but all it does with the outside world is print progress and read the clock.
+// Discard the first, provide the second, and refuse everything else.
 function wasiStubs(module) {
   const ERRNO_BADF = 8;
   const env = {};
@@ -15,6 +15,10 @@ function wasiStubs(module) {
       let total = 0;
       for (let i = 0; i < iovsLen; i++) total += view.getUint32(iovs + 8 * i + 4, true);
       view.setUint32(written, total, true);
+      return 0;
+    },
+    clock_time_get(id, precision, out) {
+      new DataView(wasm.memory.buffer).setBigUint64(out, BigInt(Math.round(performance.now() * 1e6)), true);
       return 0;
     },
     proc_exit(code) { throw new Error(`solver aborted (${code})`); },
@@ -45,16 +49,19 @@ const ready = (async () => {
 })();
 ready.catch((error) => postMessage({ type: "error", message: `Could not load the solver: ${error.message}` }));
 
-onmessage = async ({ data: { algorithm, cities, seed } }) => {
+// problem: { cities, seed, capacity, demands }; a problem with demands is a vehicle routing one, whose depot is the first city
+onmessage = async ({ data: { algorithm, problem: { cities, seed, capacity, demands } } }) => {
   try {
     await ready;
   } catch { return; } // already reported
   try {
-    new Float64Array(wasm.memory.buffer, wasm.demo_coords(), 2 * cities.length).set(cities.flat());
+    const n = cities.length;
+    new Float64Array(wasm.memory.buffer, wasm.demo_coords(), 2 * n).set(cities.flat());
+    if (demands) new Uint32Array(wasm.memory.buffer, wasm.demo_demands(), n).set(demands);
     const start = performance.now();
-    const count = wasm.demo_solve(algorithm, cities.length, seed);
+    const count = demands ? wasm.demo_solve_cvrp(algorithm, n, capacity, seed) : wasm.demo_solve(algorithm, n, seed);
     const ms = performance.now() - start;
-    if (!count) throw new Error("no tour found");
+    if (!count) throw new Error("No solution found.");
 
     const frames = Array.from({ length: count }, (_, f) => ({
       cost: wasm.demo_frame_cost(f),

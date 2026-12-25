@@ -25,6 +25,7 @@
 #include "../../headers/CVRP.h"
 #include "../../headers/DistanceMatrix.h"
 #include "../../headers/Timer.h"
+#include "../../headers/Trace.h"
 
 #include <float.h>
 #include <limits.h>
@@ -190,6 +191,23 @@ static void reverse(unsigned int* a, unsigned int len) {
     for (unsigned int i = 0; i < len / 2; i++) { unsigned int t = a[i]; a[i] = a[len - 1 - i]; a[len - 1 - i] = t; }
 }
 
+// frame: the depot, then each route's customers followed by the depot (at most 2n vertices)
+static void traceRoutes(Plan* p, unsigned int depot) {
+    if (!TraceActive()) return;
+    unsigned int* path = malloc(2 * (size_t)p->n * sizeof(unsigned int));
+    if (!path) return;
+    unsigned int count = 0;
+    path[count++] = depot;
+    for (unsigned int r = 0; r < p->n; r++) {
+        if (!p->length[r]) continue;
+        memcpy(path + count, planRow(p, r), p->length[r] * sizeof(unsigned int));
+        count += p->length[r];
+        path[count++] = depot;
+    }
+    TraceEmit(path, count, p->n, p->cost);
+    free(path);
+}
+
 static int savings(const CVRPInstance* in, const double* D, Plan* p) {
     unsigned int n = p->n, depot = in->depot;
     Saving* list = malloc((size_t)n * n / 2 * sizeof(Saving));
@@ -235,6 +253,7 @@ static int savings(const CVRPInstance* in, const double* D, Plan* p) {
         for (unsigned int x = 0; x < lb; x++) p->routeOf[rb[x]] = a;
         p->length[a] += lb; p->load[a] += p->load[b];
         p->length[b] = 0;   p->load[b] = 0;
+        if (TraceActive()) { p->cost = planCost(p, D, depot); traceRoutes(p, depot); } // frame: two routes merged
     }
     free(list);
     for (unsigned int r = 0; r < n; r++) if (p->length[r]) updateTimes(in, D, p, r);
@@ -342,7 +361,7 @@ static void ruinRecreate(const CVRPInstance* in, const double* D, const unsigned
 
         if (!trial->late && trial->cost < cur->cost - T * log(1.0 - randomUnit())) {
             planCopy(cur, trial);
-            if (cur->cost < best->cost - 1e-9) planCopy(best, cur);
+            if (cur->cost < best->cost - 1e-9) { planCopy(best, cur); traceRoutes(best, in->depot); } // frame: new best
         } else planCopy(trial, cur);
     }
 }

@@ -91,7 +91,9 @@ graph LR
     Christofides[Christofides] --> Blossom[Blossom]
     Christofides[Christofides] --> Graph
     Greedy[Greedy] --> PriorityQueue[PriorityQueue.c]
-    LinKernighan[Lin-Kernighan] --> NeighbourList[NeighbourList.c]
+    LinKernighan[Lin-Kernighan, ILS, GRASP, ISPO, GA] --> LocalSearch[LocalSearch.c]
+    LocalSearch --> NeighbourList[NeighbourList.c]
+    LocalSearch --> DistanceMatrix[DistanceMatrix.c]
     NeighbourList --> PriorityQueue
     Bounds[LowerBounds/*] --> Prim[Prim_MST]
     
@@ -103,8 +105,9 @@ graph LR
     Registry[AlgorithmRegistry.c] --> Exact
     Registry --> Heuristic
     Registry --> Meta
-    OneTree[BranchAndBoundOneTree] --> ILS[IteratedLocalSearch]
-    ILS --> NeighbourList
+    OneTree[BranchAndBoundOneTree] --> LinKernighan
+    Registry --> ATSP[ATSP.c]
+    ATSP --> NeighbourList
     CVRP[CVRP.c] --> Graph
     CLI[TSP.c] --> Registry
     CLI --> TSPLIB[TSPLIB.c]
@@ -112,6 +115,7 @@ graph LR
     TSPLIB --> NamedGraph
     Tests[run_tests.c] --> Registry
     Web[tsp_wasm.c] --> Registry
+    Web --> CVRP
 ```
 ---
 
